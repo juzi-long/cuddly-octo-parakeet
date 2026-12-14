@@ -1,0 +1,89 @@
+{
+  "purpose": "Reference data dictionary for the three classic UCI datasets used by this benchmark. The case-provided dictionary always wins; treat this file as fallback and cross-check. Units are given only where the original source states them; otherwise unit is null and the caption says 'units: not specified in the source'. This file supplies metadata only - never results.",
+  "concrete": {
+    "match": {
+      "by": "column name overlap (normalized lowercase alphanumeric) >= 60% of the listed columns"
+    },
+    "source": "UCI Machine Learning Repository: Concrete Compressive Strength Data Set; I-Cheng Yeh (1998), 'Modeling of strength of high-performance concrete using artificial neural networks', Cement and Concrete Research 28(12):1797-1808. 1030 instances.",
+    "columns": {
+      "cement": {"unit": "kg/m^3", "type": "continuous", "min": 102.0, "max": 540.0},
+      "blast_furnace_slag": {"unit": "kg/m^3", "type": "continuous", "min": 0.0, "max": 359.4},
+      "fly_ash": {"unit": "kg/m^3", "type": "continuous", "min": 0.0, "max": 200.1},
+      "water": {"unit": "kg/m^3", "type": "continuous", "min": 121.75, "max": 247.0},
+      "superplasticizer": {"unit": "kg/m^3", "type": "continuous", "min": 0.0, "max": 32.2},
+      "coarse_aggregate": {"unit": "kg/m^3", "type": "continuous", "min": 801.0, "max": 1145.0},
+      "fine_aggregate": {"unit": "kg/m^3", "type": "continuous", "min": 594.0, "max": 992.6},
+      "age": {"unit": "day", "type": "continuous", "min": 1.0, "max": 365.0},
+      "compressive_strength": {"unit": "MPa", "type": "continuous", "min": 2.33, "max": 82.6}
+    },
+    "aliases": {
+      "cement": ["cement", "cement_component"],
+      "blast_furnace_slag": ["blast_furnace_slag", "slag", "blastfurnaceslag"],
+      "fly_ash": ["fly_ash", "flyash"],
+      "water": ["water"],
+      "superplasticizer": ["superplasticizer", "super_plasticizer"],
+      "coarse_aggregate": ["coarse_aggregate", "coarseaggregate"],
+      "fine_aggregate": ["fine_aggregate", "fineaggregate"],
+      "age": ["age", "day", "days"],
+      "compressive_strength": ["compressive_strength", "strength", "concrete_compressive_strength", "ccs"]
+    }
+  },
+  "iris": {
+    "match": {
+      "by": "column name overlap (normalized lowercase alphanumeric) >= 60% of the listed columns"
+    },
+    "source": "UCI Machine Learning Repository: Iris Data Set; R. A. Fisher (1936), 'The use of multiple measurements in taxonomic problems', Annals of Eugenics 7(2):179-188. This benchmark uses the Bezdek source variant (150 instances) with corrected values; the case data file is authoritative and may differ from Fisher's original in a few cells.",
+    "columns": {
+      "sepal_length": {"unit": "cm", "type": "continuous", "min": 4.3, "max": 7.9},
+      "sepal_width": {"unit": "cm", "type": "continuous", "min": 2.0, "max": 4.4},
+      "petal_length": {"unit": "cm", "type": "continuous", "min": 1.0, "max": 6.9},
+      "petal_width": {"unit": "cm", "type": "continuous", "min": 0.1, "max": 2.5},
+      "species": {"unit": null, "type": "categorical", "levels": ["Iris-setosa", "Iris-versicolor", "Iris-virginica"]}
+    },
+    "aliases": {
+      "sepal_length": ["sepal_length", "sepallength", "sepal length"],
+      "sepal_width": ["sepal_width", "sepalwidth", "sepal width"],
+      "petal_length": ["petal_length", "petallength", "petal length"],
+      "petal_width": ["petal_width", "petalwidth", "petal width"],
+      "species": ["species", "class", "variety", "target"]
+    }
+  },
+  "wine": {
+    "match": {
+      "by": "column name overlap (normalized lowercase alphanumeric) >= 60% of the listed columns"
+    },
+    "source": "UCI Machine Learning Repository: Wine Data Set; chemical analysis of wines grown in the same region in Italy (Forina et al.). 178 instances, 13 chemical attributes, class 1/2/3. The original description gives no measurement units for most attributes; units below are null unless stated in the source.",
+    "columns": {
+      "alcohol": {"unit": null, "type": "continuous"},
+      "malic_acid": {"unit": null, "type": "continuous"},
+      "ash": {"unit": null, "type": "continuous"},
+      "alcalinity_of_ash": {"unit": null, "type": "continuous"},
+      "magnesium": {"unit": null, "type": "continuous"},
+      "total_phenols": {"unit": null, "type": "continuous"},
+      "flavanoids": {"unit": null, "type": "continuous"},
+      "nonflavanoid_phenols": {"unit": null, "type": "continuous"},
+      "proanthocyanins": {"unit": null, "type": "continuous"},
+      "color_intensity": {"unit": null, "type": "continuous"},
+      "hue": {"unit": null, "type": "continuous"},
+      "od280_od315": {"unit": null, "type": "continuous"},
+      "proline": {"unit": null, "type": "continuous"},
+      "class": {"unit": null, "type": "categorical", "levels": [1, 2, 3]}
+    },
+    "aliases": {
+      "alcohol": ["alcohol"],
+      "malic_acid": ["malic_acid", "malicacid"],
+      "ash": ["ash"],
+      "alcalinity_of_ash": ["alcalinity_of_ash", "alcalinityofash", "alkalinity_of_ash"],
+      "magnesium": ["magnesium"],
+      "total_phenols": ["total_phenols", "totalphenols"],
+      "flavanoids": ["flavanoids"],
+      "nonflavanoid_phenols": ["nonflavanoid_phenols", "nonflavanoidphenols"],
+      "proanthocyanins": ["proanthocyanins"],
+      "color_intensity": ["color_intensity", "colorintensity", "colour_intensity"],
+      "hue": ["hue"],
+      "od280_od315": ["od280_od315", "od280/od315", "od280_od315_of_diluted_wines"],
+      "proline": ["proline"],
+      "class": ["class", "target", "cultivar", "wine_class"]
+    }
+  }
+}
