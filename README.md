@@ -1,17 +1,10 @@
 # cuddly-octo-parakeet
 
-本仓库是 Agentic Science Playground 题目 `challenge-a0e888fa`「科研数据清洗与处理」的提交作品。
+Agentic Science Playground 作品仓库。
 
-## 作品入口
+## 作品
 
-[`submission/`](https://github.com/juzi-long/cuddly-octo-parakeet/tree/main/submission)
+- [challenge-a0e888fa · 科研数据清洗与处理](https://github.com/juzi-long/cuddly-octo-parakeet/tree/main/submission)
+- [challenge-c0e1e220 · 统计分析与结果解读](https://github.com/juzi-long/cuddly-octo-parakeet/tree/main/challenge-c0e1e220)
 
-- `submission/SKILL.md` — Skill 主体
-- `submission/scripts/` — 清洗、检查与自检脚本
-- `submission/references/` — 清洗规则、数据字典模板与输出合同
-- `submission/examples/` — 最小调用示例（非正式案例结果）
-- `submission/SUBMISSION.md` — 作品说明（好任务 / 好作品 / 好效果）
-
-## 说明
-
-正式案例由平台在安装 Skill 后运行；本仓库不包含预制答案或正式测试输出。
+每个目录包含对应的 `SKILL.md`、脚本、规则/模板、示例与提交说明。正式案例由平台安装 Skill 后运行；仓库不包含预制答案或正式测试输出。
