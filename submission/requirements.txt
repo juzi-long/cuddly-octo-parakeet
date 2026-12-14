@@ -1,0 +1,2 @@
+# Python 3.10+ standard library only.
+# Optional: openpyxl>=3.1 for reading .xlsx inputs directly.

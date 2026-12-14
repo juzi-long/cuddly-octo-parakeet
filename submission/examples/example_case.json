@@ -1,0 +1,57 @@
+{
+  "case_id": "example-001",
+  "title": "示意案例：含缺失/异常/重复/单位混写的科研表",
+  "data_dictionary": [
+    {
+      "name": "SampleID",
+      "type": "string",
+      "description": "样品唯一编号",
+      "primary_key": true,
+      "missing_codes": ["", "NA", "-999"]
+    },
+    {
+      "name": "Conc_mg_L",
+      "aliases": ["Concentration", "浓度"],
+      "type": "numeric",
+      "unit": "mg/L",
+      "target_unit": "mg/L",
+      "min": 0,
+      "max": 5000,
+      "missing_codes": ["", "ND", "<LOD", "-999"]
+    },
+    {
+      "name": "pH",
+      "type": "numeric",
+      "unit": "pH",
+      "min": 0,
+      "max": 14
+    },
+    {
+      "name": "Date",
+      "type": "date"
+    },
+    {
+      "name": "Note",
+      "type": "string"
+    }
+  ],
+  "workorder": [
+    "按 SampleID 去重，保留最完整的一行。",
+    "浓度统一到 mg/L；无法判断单位的记录保留原值并列入 uncertainty。",
+    "缺失值按 not_measured / below_lod / sentinel_missing 分类，不做插补。",
+    "pH 物理范围 0-14，超范围只标记不删除。"
+  ],
+  "output_contract": [
+    "cleaned_table",
+    "quality_report",
+    "missing_values",
+    "anomalies",
+    "duplicate_groups",
+    "unit_conversions",
+    "change_log",
+    "summary"
+  ],
+  "tables": {
+    "measurements": "SampleID,Conc_mg_L,pH,Date,Note\nS-001,10.5,7.2,2024/03/04,ok\n s-001 ,12.0,7.3,2024-03-04,near duplicate\nS-002,-999,7.1,2024/03/05,sentinel missing\nS-003,<LOD,7.0,2024/03/06,below lod\nS-004,1.2e3,14.8,2024/03/07,high value\nS-005,1200 μg/mL,7.4,2024/03/08,unit in cell\nS-006,0,7.5,2024/03/09,true zero"
+  }
+}

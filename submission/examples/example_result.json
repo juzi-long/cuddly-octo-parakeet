@@ -1,0 +1,1034 @@
+{
+  "example_not_official": true,
+  "note": "Generated from examples/example_case.json only; illustrative interface example, not an official case result.",
+  "result": {
+    "case_id": "example-001",
+    "status": "ok",
+    "output_contract": [
+      "cleaned_table",
+      "quality_report",
+      "missing_values",
+      "anomalies",
+      "duplicate_groups",
+      "unit_conversions",
+      "change_log",
+      "summary"
+    ],
+    "contract_values": {
+      "cleaned_table": [
+        {
+          "SampleID": "S-001",
+          "Conc_mg_L": 10.5,
+          "pH": 7.2,
+          "Date": "2024-03-04",
+          "Note": "ok"
+        },
+        {
+          "SampleID": "S-002",
+          "Conc_mg_L": null,
+          "pH": 7.1,
+          "Date": "2024-03-05",
+          "Note": "sentinel missing"
+        },
+        {
+          "SampleID": "S-003",
+          "Conc_mg_L": null,
+          "pH": 7.0,
+          "Date": "2024-03-06",
+          "Note": "below lod"
+        },
+        {
+          "SampleID": "S-004",
+          "Conc_mg_L": 1200.0,
+          "pH": 14.8,
+          "Date": "2024-03-07",
+          "Note": "high value"
+        },
+        {
+          "SampleID": "S-005",
+          "Conc_mg_L": 1200.0,
+          "pH": 7.4,
+          "Date": "2024-03-08",
+          "Note": "unit in cell"
+        },
+        {
+          "SampleID": "S-006",
+          "Conc_mg_L": 0.0,
+          "pH": 7.5,
+          "Date": "2024-03-09",
+          "Note": "true zero"
+        }
+      ],
+      "quality_report": {
+        "tables": {
+          "measurements": {
+            "table": "measurements",
+            "source": "case:tables",
+            "rows_in": 7,
+            "rows_out": 6,
+            "columns": [
+              "SampleID",
+              "Conc_mg_L",
+              "pH",
+              "Date",
+              "Note"
+            ],
+            "row_count_check": true,
+            "duplicate_groups": 1,
+            "duplicate_rows_removed": 1,
+            "duplicate_conflicts": 4,
+            "missing": {
+              "Conc_mg_L": {
+                "missing_count": 2,
+                "missing_rate": 0.333333,
+                "missing_reasons": {
+                  "sentinel_missing": 1,
+                  "below_lod": 1
+                },
+                "total_count": 6
+              },
+              "SampleID": {
+                "missing_count": 0,
+                "missing_rate": 0.0,
+                "missing_reasons": {},
+                "total_count": 6
+              },
+              "pH": {
+                "missing_count": 0,
+                "missing_rate": 0.0,
+                "missing_reasons": {},
+                "total_count": 6
+              },
+              "Date": {
+                "missing_count": 0,
+                "missing_rate": 0.0,
+                "missing_reasons": {},
+                "total_count": 6
+              },
+              "Note": {
+                "missing_count": 0,
+                "missing_rate": 0.0,
+                "missing_reasons": {},
+                "total_count": 6
+              }
+            },
+            "anomalies": 1,
+            "conversions": 1,
+            "parse_errors": 0,
+            "status": "ok",
+            "report_equals_table": true
+          }
+        },
+        "totals": {
+          "tables": 1,
+          "rows_in": 7,
+          "rows_out": 6,
+          "duplicate_rows_removed": 1,
+          "anomalies": 1,
+          "conversions": 1,
+          "parse_errors": 0
+        },
+        "consistency_check": {
+          "passed": true,
+          "method": "quality counts are computed from the same cleaned rows written to cleaned_tables/"
+        }
+      },
+      "missing_values": {
+        "measurements": {
+          "Conc_mg_L": {
+            "missing_count": 2,
+            "missing_rate": 0.333333,
+            "missing_reasons": {
+              "sentinel_missing": 1,
+              "below_lod": 1
+            },
+            "total_count": 6
+          },
+          "SampleID": {
+            "missing_count": 0,
+            "missing_rate": 0.0,
+            "missing_reasons": {},
+            "total_count": 6
+          },
+          "pH": {
+            "missing_count": 0,
+            "missing_rate": 0.0,
+            "missing_reasons": {},
+            "total_count": 6
+          },
+          "Date": {
+            "missing_count": 0,
+            "missing_rate": 0.0,
+            "missing_reasons": {},
+            "total_count": 6
+          },
+          "Note": {
+            "missing_count": 0,
+            "missing_rate": 0.0,
+            "missing_reasons": {},
+            "total_count": 6
+          }
+        }
+      },
+      "anomalies": [
+        {
+          "table": "measurements",
+          "row": 5,
+          "column": "pH",
+          "value": 14.8,
+          "flag": "physical_bound_high",
+          "detail": "value 14.8 > upper bound 14.0",
+          "action": "retained",
+          "rule": "physical_bounds"
+        }
+      ],
+      "duplicate_groups": [
+        {
+          "table": "measurements",
+          "key": [
+            "s-001"
+          ],
+          "key_columns": [
+            "SampleID"
+          ],
+          "keeper_row": 1,
+          "dropped_rows": [
+            2
+          ],
+          "reason": "keep most complete row",
+          "inferred_key": false
+        }
+      ],
+      "unit_conversions": [
+        {
+          "table": "measurements",
+          "row": 6,
+          "column": "Conc_mg_L",
+          "from_value": 1200.0,
+          "from_unit": "μg/mL",
+          "to_value": 1200.0,
+          "to_unit": "mg/L",
+          "factor": 1.0
+        }
+      ],
+      "change_log": [
+        {
+          "table": "measurements",
+          "row": 1,
+          "column": "Date",
+          "action": "format_date",
+          "old": "2024/03/04",
+          "new": "2024-03-04",
+          "reason": "iso8601_normalization",
+          "rule": "date_format"
+        },
+        {
+          "table": "measurements",
+          "row": 2,
+          "column": "SampleID",
+          "action": "repair_text",
+          "old": " s-001 ",
+          "new": "s-001",
+          "reason": "encoding_or_unicode_repair",
+          "rule": "format_normalization"
+        },
+        {
+          "table": "measurements",
+          "row": 3,
+          "column": "Conc_mg_L",
+          "action": "mark_missing",
+          "old": "-999",
+          "new": null,
+          "reason": "sentinel_missing",
+          "rule": "missing_value_classification"
+        },
+        {
+          "table": "measurements",
+          "row": 3,
+          "column": "Date",
+          "action": "format_date",
+          "old": "2024/03/05",
+          "new": "2024-03-05",
+          "reason": "iso8601_normalization",
+          "rule": "date_format"
+        },
+        {
+          "table": "measurements",
+          "row": 4,
+          "column": "Conc_mg_L",
+          "action": "mark_missing",
+          "old": "<LOD",
+          "new": null,
+          "reason": "below_lod",
+          "rule": "missing_value_classification"
+        },
+        {
+          "table": "measurements",
+          "row": 4,
+          "column": "Date",
+          "action": "format_date",
+          "old": "2024/03/06",
+          "new": "2024-03-06",
+          "reason": "iso8601_normalization",
+          "rule": "date_format"
+        },
+        {
+          "table": "measurements",
+          "row": 5,
+          "column": "Date",
+          "action": "format_date",
+          "old": "2024/03/07",
+          "new": "2024-03-07",
+          "reason": "iso8601_normalization",
+          "rule": "date_format"
+        },
+        {
+          "table": "measurements",
+          "row": 6,
+          "column": "Conc_mg_L",
+          "action": "convert_unit",
+          "old": "1200.0 μg/mL",
+          "new": "1200.0 mg/L",
+          "reason": "unit_rule",
+          "rule": "convert μg/mL -> mg/L"
+        },
+        {
+          "table": "measurements",
+          "row": 6,
+          "column": "Date",
+          "action": "format_date",
+          "old": "2024/03/08",
+          "new": "2024-03-08",
+          "reason": "iso8601_normalization",
+          "rule": "date_format"
+        },
+        {
+          "table": "measurements",
+          "row": 7,
+          "column": "Date",
+          "action": "format_date",
+          "old": "2024/03/09",
+          "new": "2024-03-09",
+          "reason": "iso8601_normalization",
+          "rule": "date_format"
+        },
+        {
+          "table": "measurements",
+          "row": 2,
+          "column": "*",
+          "action": "drop_duplicate",
+          "old": "row",
+          "new": null,
+          "reason": "duplicate of row 1",
+          "rule": "dedup by ['SampleID']"
+        }
+      ],
+      "summary": "Cleaned 1 table(s): rows 7 -> 6, missing cells 2, anomalies 1, duplicate groups removed 1, unit/format conversions 1; status=ok."
+    },
+    "analysis_result": {
+      "tables": {
+        "measurements": {
+          "columns": [
+            "SampleID",
+            "Conc_mg_L",
+            "pH",
+            "Date",
+            "Note"
+          ],
+          "rows": [
+            {
+              "SampleID": "S-001",
+              "Conc_mg_L": 10.5,
+              "pH": 7.2,
+              "Date": "2024-03-04",
+              "Note": "ok"
+            },
+            {
+              "SampleID": "S-002",
+              "Conc_mg_L": null,
+              "pH": 7.1,
+              "Date": "2024-03-05",
+              "Note": "sentinel missing"
+            },
+            {
+              "SampleID": "S-003",
+              "Conc_mg_L": null,
+              "pH": 7.0,
+              "Date": "2024-03-06",
+              "Note": "below lod"
+            },
+            {
+              "SampleID": "S-004",
+              "Conc_mg_L": 1200.0,
+              "pH": 14.8,
+              "Date": "2024-03-07",
+              "Note": "high value"
+            },
+            {
+              "SampleID": "S-005",
+              "Conc_mg_L": 1200.0,
+              "pH": 7.4,
+              "Date": "2024-03-08",
+              "Note": "unit in cell"
+            },
+            {
+              "SampleID": "S-006",
+              "Conc_mg_L": 0.0,
+              "pH": 7.5,
+              "Date": "2024-03-09",
+              "Note": "true zero"
+            }
+          ],
+          "row_count": 6
+        }
+      },
+      "summary": {
+        "table_count": 1,
+        "row_count_total": 6,
+        "anomalies": 1,
+        "duplicate_groups": 1,
+        "conversions": 1
+      }
+    },
+    "quality_evidence": {
+      "quality_report": {
+        "tables": {
+          "measurements": {
+            "table": "measurements",
+            "source": "case:tables",
+            "rows_in": 7,
+            "rows_out": 6,
+            "columns": [
+              "SampleID",
+              "Conc_mg_L",
+              "pH",
+              "Date",
+              "Note"
+            ],
+            "row_count_check": true,
+            "duplicate_groups": 1,
+            "duplicate_rows_removed": 1,
+            "duplicate_conflicts": 4,
+            "missing": {
+              "Conc_mg_L": {
+                "missing_count": 2,
+                "missing_rate": 0.333333,
+                "missing_reasons": {
+                  "sentinel_missing": 1,
+                  "below_lod": 1
+                },
+                "total_count": 6
+              },
+              "SampleID": {
+                "missing_count": 0,
+                "missing_rate": 0.0,
+                "missing_reasons": {},
+                "total_count": 6
+              },
+              "pH": {
+                "missing_count": 0,
+                "missing_rate": 0.0,
+                "missing_reasons": {},
+                "total_count": 6
+              },
+              "Date": {
+                "missing_count": 0,
+                "missing_rate": 0.0,
+                "missing_reasons": {},
+                "total_count": 6
+              },
+              "Note": {
+                "missing_count": 0,
+                "missing_rate": 0.0,
+                "missing_reasons": {},
+                "total_count": 6
+              }
+            },
+            "anomalies": 1,
+            "conversions": 1,
+            "parse_errors": 0,
+            "status": "ok",
+            "report_equals_table": true
+          }
+        },
+        "totals": {
+          "tables": 1,
+          "rows_in": 7,
+          "rows_out": 6,
+          "duplicate_rows_removed": 1,
+          "anomalies": 1,
+          "conversions": 1,
+          "parse_errors": 0
+        },
+        "consistency_check": {
+          "passed": true,
+          "method": "quality counts are computed from the same cleaned rows written to cleaned_tables/"
+        }
+      },
+      "change_log": [
+        {
+          "table": "measurements",
+          "row": 1,
+          "column": "Date",
+          "action": "format_date",
+          "old": "2024/03/04",
+          "new": "2024-03-04",
+          "reason": "iso8601_normalization",
+          "rule": "date_format"
+        },
+        {
+          "table": "measurements",
+          "row": 2,
+          "column": "SampleID",
+          "action": "repair_text",
+          "old": " s-001 ",
+          "new": "s-001",
+          "reason": "encoding_or_unicode_repair",
+          "rule": "format_normalization"
+        },
+        {
+          "table": "measurements",
+          "row": 3,
+          "column": "Conc_mg_L",
+          "action": "mark_missing",
+          "old": "-999",
+          "new": null,
+          "reason": "sentinel_missing",
+          "rule": "missing_value_classification"
+        },
+        {
+          "table": "measurements",
+          "row": 3,
+          "column": "Date",
+          "action": "format_date",
+          "old": "2024/03/05",
+          "new": "2024-03-05",
+          "reason": "iso8601_normalization",
+          "rule": "date_format"
+        },
+        {
+          "table": "measurements",
+          "row": 4,
+          "column": "Conc_mg_L",
+          "action": "mark_missing",
+          "old": "<LOD",
+          "new": null,
+          "reason": "below_lod",
+          "rule": "missing_value_classification"
+        },
+        {
+          "table": "measurements",
+          "row": 4,
+          "column": "Date",
+          "action": "format_date",
+          "old": "2024/03/06",
+          "new": "2024-03-06",
+          "reason": "iso8601_normalization",
+          "rule": "date_format"
+        },
+        {
+          "table": "measurements",
+          "row": 5,
+          "column": "Date",
+          "action": "format_date",
+          "old": "2024/03/07",
+          "new": "2024-03-07",
+          "reason": "iso8601_normalization",
+          "rule": "date_format"
+        },
+        {
+          "table": "measurements",
+          "row": 6,
+          "column": "Conc_mg_L",
+          "action": "convert_unit",
+          "old": "1200.0 μg/mL",
+          "new": "1200.0 mg/L",
+          "reason": "unit_rule",
+          "rule": "convert μg/mL -> mg/L"
+        },
+        {
+          "table": "measurements",
+          "row": 6,
+          "column": "Date",
+          "action": "format_date",
+          "old": "2024/03/08",
+          "new": "2024-03-08",
+          "reason": "iso8601_normalization",
+          "rule": "date_format"
+        },
+        {
+          "table": "measurements",
+          "row": 7,
+          "column": "Date",
+          "action": "format_date",
+          "old": "2024/03/09",
+          "new": "2024-03-09",
+          "reason": "iso8601_normalization",
+          "rule": "date_format"
+        },
+        {
+          "table": "measurements",
+          "row": 2,
+          "column": "*",
+          "action": "drop_duplicate",
+          "old": "row",
+          "new": null,
+          "reason": "duplicate of row 1",
+          "rule": "dedup by ['SampleID']"
+        }
+      ],
+      "rules_applied": [
+        {
+          "id": "missing",
+          "description": "classify blanks, ND, LOD and sentinel codes; never impute",
+          "source": "skill rules + case dictionary"
+        },
+        {
+          "id": "anomaly",
+          "description": "physical bounds then robust MAD flagging; retain original values",
+          "source": "case rules + skill rules"
+        },
+        {
+          "id": "dedup",
+          "description": "deduplicate by primary key with policy=complete",
+          "source": "case dictionary/rules + skill rules"
+        },
+        {
+          "id": "format",
+          "description": "encoding repair, numeric/date normalization, reversible unit conversion",
+          "source": "skill rules + case rules"
+        },
+        {
+          "id": "report",
+          "description": "field-level quality report reconciled against cleaned tables",
+          "source": "skill rules"
+        },
+        {
+          "id": "cross_table",
+          "description": "report key overlap across tables without silently merging",
+          "source": "skill rules + case dictionary"
+        }
+      ],
+      "raw_snapshot": [
+        {
+          "path": "C:\\Users\\lenovo、\\Documents\\deepseek-harness\\学习工作对话处理\\challenge-a0e888fa\\submission\\examples\\example_case.json",
+          "name": "example_case.json",
+          "bytes": 1643,
+          "sha256": "4cfb2beb20e1c32387f0dbaf4646535b2b22873e21f7b4621df41b86c0a16123",
+          "role": "case_contract"
+        }
+      ],
+      "cross_table_alignment": {
+        "tables": [
+          {
+            "name": "measurements",
+            "key_columns": [
+              "SampleID"
+            ],
+            "normalized_keys": [
+              "sampleid"
+            ],
+            "rows": 6
+          }
+        ],
+        "pairs": []
+      }
+    },
+    "anomaly_notes": [
+      {
+        "table": "measurements",
+        "row": 5,
+        "column": "pH",
+        "value": 14.8,
+        "flag": "physical_bound_high",
+        "detail": "value 14.8 > upper bound 14.0",
+        "action": "retained",
+        "rule": "physical_bounds"
+      }
+    ],
+    "uncertainty": [],
+    "provenance": {
+      "skill": "scientific-data-cleaning",
+      "skill_version": "1.0.0",
+      "python": "3.13.12 (tags/v3.13.12:1cbe481, Feb  3 2026, 18:22:25) [MSC v.1944 64 bit (AMD64)]",
+      "input_dir": "C:\\Users\\lenovo、\\Documents\\deepseek-harness\\学习工作对话处理\\challenge-a0e888fa\\submission\\examples",
+      "input_files": [
+        {
+          "path": "C:\\Users\\lenovo、\\Documents\\deepseek-harness\\学习工作对话处理\\challenge-a0e888fa\\submission\\examples\\example_case.json",
+          "name": "example_case.json",
+          "bytes": 1643,
+          "sha256": "4cfb2beb20e1c32387f0dbaf4646535b2b22873e21f7b4621df41b86c0a16123",
+          "role": "case_contract"
+        }
+      ]
+    },
+    "cleaned_table": [
+      {
+        "SampleID": "S-001",
+        "Conc_mg_L": 10.5,
+        "pH": 7.2,
+        "Date": "2024-03-04",
+        "Note": "ok"
+      },
+      {
+        "SampleID": "S-002",
+        "Conc_mg_L": null,
+        "pH": 7.1,
+        "Date": "2024-03-05",
+        "Note": "sentinel missing"
+      },
+      {
+        "SampleID": "S-003",
+        "Conc_mg_L": null,
+        "pH": 7.0,
+        "Date": "2024-03-06",
+        "Note": "below lod"
+      },
+      {
+        "SampleID": "S-004",
+        "Conc_mg_L": 1200.0,
+        "pH": 14.8,
+        "Date": "2024-03-07",
+        "Note": "high value"
+      },
+      {
+        "SampleID": "S-005",
+        "Conc_mg_L": 1200.0,
+        "pH": 7.4,
+        "Date": "2024-03-08",
+        "Note": "unit in cell"
+      },
+      {
+        "SampleID": "S-006",
+        "Conc_mg_L": 0.0,
+        "pH": 7.5,
+        "Date": "2024-03-09",
+        "Note": "true zero"
+      }
+    ],
+    "quality_report": {
+      "tables": {
+        "measurements": {
+          "table": "measurements",
+          "source": "case:tables",
+          "rows_in": 7,
+          "rows_out": 6,
+          "columns": [
+            "SampleID",
+            "Conc_mg_L",
+            "pH",
+            "Date",
+            "Note"
+          ],
+          "row_count_check": true,
+          "duplicate_groups": 1,
+          "duplicate_rows_removed": 1,
+          "duplicate_conflicts": 4,
+          "missing": {
+            "Conc_mg_L": {
+              "missing_count": 2,
+              "missing_rate": 0.333333,
+              "missing_reasons": {
+                "sentinel_missing": 1,
+                "below_lod": 1
+              },
+              "total_count": 6
+            },
+            "SampleID": {
+              "missing_count": 0,
+              "missing_rate": 0.0,
+              "missing_reasons": {},
+              "total_count": 6
+            },
+            "pH": {
+              "missing_count": 0,
+              "missing_rate": 0.0,
+              "missing_reasons": {},
+              "total_count": 6
+            },
+            "Date": {
+              "missing_count": 0,
+              "missing_rate": 0.0,
+              "missing_reasons": {},
+              "total_count": 6
+            },
+            "Note": {
+              "missing_count": 0,
+              "missing_rate": 0.0,
+              "missing_reasons": {},
+              "total_count": 6
+            }
+          },
+          "anomalies": 1,
+          "conversions": 1,
+          "parse_errors": 0,
+          "status": "ok",
+          "report_equals_table": true
+        }
+      },
+      "totals": {
+        "tables": 1,
+        "rows_in": 7,
+        "rows_out": 6,
+        "duplicate_rows_removed": 1,
+        "anomalies": 1,
+        "conversions": 1,
+        "parse_errors": 0
+      },
+      "consistency_check": {
+        "passed": true,
+        "method": "quality counts are computed from the same cleaned rows written to cleaned_tables/"
+      }
+    },
+    "missing_values": {
+      "measurements": {
+        "Conc_mg_L": {
+          "missing_count": 2,
+          "missing_rate": 0.333333,
+          "missing_reasons": {
+            "sentinel_missing": 1,
+            "below_lod": 1
+          },
+          "total_count": 6
+        },
+        "SampleID": {
+          "missing_count": 0,
+          "missing_rate": 0.0,
+          "missing_reasons": {},
+          "total_count": 6
+        },
+        "pH": {
+          "missing_count": 0,
+          "missing_rate": 0.0,
+          "missing_reasons": {},
+          "total_count": 6
+        },
+        "Date": {
+          "missing_count": 0,
+          "missing_rate": 0.0,
+          "missing_reasons": {},
+          "total_count": 6
+        },
+        "Note": {
+          "missing_count": 0,
+          "missing_rate": 0.0,
+          "missing_reasons": {},
+          "total_count": 6
+        }
+      }
+    },
+    "anomalies": [
+      {
+        "table": "measurements",
+        "row": 5,
+        "column": "pH",
+        "value": 14.8,
+        "flag": "physical_bound_high",
+        "detail": "value 14.8 > upper bound 14.0",
+        "action": "retained",
+        "rule": "physical_bounds"
+      }
+    ],
+    "duplicate_groups": [
+      {
+        "table": "measurements",
+        "key": [
+          "s-001"
+        ],
+        "key_columns": [
+          "SampleID"
+        ],
+        "keeper_row": 1,
+        "dropped_rows": [
+          2
+        ],
+        "reason": "keep most complete row",
+        "inferred_key": false
+      }
+    ],
+    "unit_conversions": [
+      {
+        "table": "measurements",
+        "row": 6,
+        "column": "Conc_mg_L",
+        "from_value": 1200.0,
+        "from_unit": "μg/mL",
+        "to_value": 1200.0,
+        "to_unit": "mg/L",
+        "factor": 1.0
+      }
+    ],
+    "change_log": [
+      {
+        "table": "measurements",
+        "row": 1,
+        "column": "Date",
+        "action": "format_date",
+        "old": "2024/03/04",
+        "new": "2024-03-04",
+        "reason": "iso8601_normalization",
+        "rule": "date_format"
+      },
+      {
+        "table": "measurements",
+        "row": 2,
+        "column": "SampleID",
+        "action": "repair_text",
+        "old": " s-001 ",
+        "new": "s-001",
+        "reason": "encoding_or_unicode_repair",
+        "rule": "format_normalization"
+      },
+      {
+        "table": "measurements",
+        "row": 3,
+        "column": "Conc_mg_L",
+        "action": "mark_missing",
+        "old": "-999",
+        "new": null,
+        "reason": "sentinel_missing",
+        "rule": "missing_value_classification"
+      },
+      {
+        "table": "measurements",
+        "row": 3,
+        "column": "Date",
+        "action": "format_date",
+        "old": "2024/03/05",
+        "new": "2024-03-05",
+        "reason": "iso8601_normalization",
+        "rule": "date_format"
+      },
+      {
+        "table": "measurements",
+        "row": 4,
+        "column": "Conc_mg_L",
+        "action": "mark_missing",
+        "old": "<LOD",
+        "new": null,
+        "reason": "below_lod",
+        "rule": "missing_value_classification"
+      },
+      {
+        "table": "measurements",
+        "row": 4,
+        "column": "Date",
+        "action": "format_date",
+        "old": "2024/03/06",
+        "new": "2024-03-06",
+        "reason": "iso8601_normalization",
+        "rule": "date_format"
+      },
+      {
+        "table": "measurements",
+        "row": 5,
+        "column": "Date",
+        "action": "format_date",
+        "old": "2024/03/07",
+        "new": "2024-03-07",
+        "reason": "iso8601_normalization",
+        "rule": "date_format"
+      },
+      {
+        "table": "measurements",
+        "row": 6,
+        "column": "Conc_mg_L",
+        "action": "convert_unit",
+        "old": "1200.0 μg/mL",
+        "new": "1200.0 mg/L",
+        "reason": "unit_rule",
+        "rule": "convert μg/mL -> mg/L"
+      },
+      {
+        "table": "measurements",
+        "row": 6,
+        "column": "Date",
+        "action": "format_date",
+        "old": "2024/03/08",
+        "new": "2024-03-08",
+        "reason": "iso8601_normalization",
+        "rule": "date_format"
+      },
+      {
+        "table": "measurements",
+        "row": 7,
+        "column": "Date",
+        "action": "format_date",
+        "old": "2024/03/09",
+        "new": "2024-03-09",
+        "reason": "iso8601_normalization",
+        "rule": "date_format"
+      },
+      {
+        "table": "measurements",
+        "row": 2,
+        "column": "*",
+        "action": "drop_duplicate",
+        "old": "row",
+        "new": null,
+        "reason": "duplicate of row 1",
+        "rule": "dedup by ['SampleID']"
+      }
+    ],
+    "summary": "Cleaned 1 table(s): rows 7 -> 6, missing cells 2, anomalies 1, duplicate groups removed 1, unit/format conversions 1; status=ok.",
+    "cleaned_tables": [
+      {
+        "SampleID": "S-001",
+        "Conc_mg_L": 10.5,
+        "pH": 7.2,
+        "Date": "2024-03-04",
+        "Note": "ok"
+      },
+      {
+        "SampleID": "S-002",
+        "Conc_mg_L": null,
+        "pH": 7.1,
+        "Date": "2024-03-05",
+        "Note": "sentinel missing"
+      },
+      {
+        "SampleID": "S-003",
+        "Conc_mg_L": null,
+        "pH": 7.0,
+        "Date": "2024-03-06",
+        "Note": "below lod"
+      },
+      {
+        "SampleID": "S-004",
+        "Conc_mg_L": 1200.0,
+        "pH": 14.8,
+        "Date": "2024-03-07",
+        "Note": "high value"
+      },
+      {
+        "SampleID": "S-005",
+        "Conc_mg_L": 1200.0,
+        "pH": 7.4,
+        "Date": "2024-03-08",
+        "Note": "unit in cell"
+      },
+      {
+        "SampleID": "S-006",
+        "Conc_mg_L": 0.0,
+        "pH": 7.5,
+        "Date": "2024-03-09",
+        "Note": "true zero"
+      }
+    ],
+    "cross_table_alignment": {
+      "tables": [
+        {
+          "name": "measurements",
+          "key_columns": [
+            "SampleID"
+          ],
+          "normalized_keys": [
+            "sampleid"
+          ],
+          "rows": 6
+        }
+      ],
+      "pairs": []
+    }
+  }
+}
