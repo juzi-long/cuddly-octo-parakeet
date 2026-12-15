@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "scientific-data-analysis/result-envelope/v1",
+  "title": "Scientific multistep analysis result envelope",
+  "type": "object",
+  "required": [
+    "schema",
+    "skill_version",
+    "case_id",
+    "status",
+    "input_identity",
+    "contract",
+    "main_result",
+    "evidence",
+    "uncertainty",
+    "exceptions",
+    "limitations",
+    "quality_checks",
+    "workflow",
+    "runtime"
+  ],
+  "properties": {
+    "schema": {"type": "string"},
+    "skill_version": {"type": "string"},
+    "case_id": {"type": "string"},
+    "status": {"enum": ["success", "partial", "failed", "stuck"]},
+    "input_identity": {"type": "object"},
+    "contract": {"type": "object"},
+    "main_result": {"type": "object"},
+    "evidence": {"type": "object"},
+    "uncertainty": {"type": "array"},
+    "exceptions": {"type": "array"},
+    "limitations": {"type": "array"},
+    "quality_checks": {"type": "array"},
+    "workflow": {"type": "array"},
+    "change_log": {"type": "array"},
+    "runtime": {"type": "object"},
+    "report": {"type": ["object", "null"]}
+  },
+  "additionalProperties": true
+}

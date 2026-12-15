@@ -1,0 +1,2 @@
+https://github.com/juzi-long/cuddly-octo-parakeet/tree/main/challenge-6aefb2fd
+SKILL.md, SUBMISSION.md, USAGE.md, scripts/analyze.py, schema/, config/

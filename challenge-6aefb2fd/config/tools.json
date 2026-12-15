@@ -1,0 +1,26 @@
+{
+  "python": ">=3.10",
+  "required_packages": {
+    "pandas": "tabular import, cleaning, and summaries",
+    "numpy": "least-squares regression and rank checks",
+    "matplotlib": "PNG group and residual diagnostics"
+  },
+  "optional_packages": {
+    "openpyxl": "xlsx reader",
+    "python-calamine": "preferred xls reader",
+    "xlrd": "legacy xls fallback"
+  },
+  "standard_library": [
+    "sqlite3",
+    "hashlib",
+    "json",
+    "math",
+    "statistics"
+  ],
+  "limits": {
+    "max_text_files": 50,
+    "max_each_text_file_kb": 500,
+    "max_total_text_kb": 2048,
+    "network_required": false
+  }
+}

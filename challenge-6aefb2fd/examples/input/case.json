@@ -1,0 +1,14 @@
+{
+  "case_id": "illustrative-001",
+  "group_column": "group",
+  "target": "value",
+  "output_contract": {
+    "required_fields": [
+      "case_id",
+      "status",
+      "main_result",
+      "evidence",
+      "quality_checks"
+    ]
+  }
+}
