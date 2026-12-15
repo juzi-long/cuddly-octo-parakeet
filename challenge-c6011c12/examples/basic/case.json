@@ -1,0 +1,21 @@
+{
+  "case_id": "demo-series",
+  "style": {
+    "palette": ["#1D4ED8", "#0F766E", "#B45309"],
+    "font_family": "DejaVu Sans",
+    "stroke_color": "#1E293B",
+    "stroke_width": 2,
+    "background": "#FFFFFF"
+  },
+  "assets": {
+    "sample": "inputs/assets/sample_icon.svg"
+  },
+  "figure_files": [
+    "inputs/series/series_a.svg",
+    "inputs/series/series_b.svg"
+  ],
+  "terms": "inputs/terms.csv",
+  "output_contract": {
+    "required": ["case_id", "status", "figures", "svgs", "pngs", "style_config", "asset_map"]
+  }
+}

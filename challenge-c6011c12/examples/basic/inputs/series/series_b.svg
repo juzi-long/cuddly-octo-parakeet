@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400">
+  <title>Sample workflow B</title>
+  <rect x="20" y="20" width="560" height="360" fill="#FFFFFF" stroke="#555555" stroke-width="1"/>
+  <text x="30" y="55" font-family="serif" fill="#111111">Sample validation</text>
+  <rect id="sample" x="70" y="140" width="100" height="100" fill="#DDDDDD" stroke="#777777"/>
+  <path d="M180 190 L260 190" stroke="#333333" stroke-width="2" fill="none"/>
+  <rect id="checker" x="270" y="140" width="120" height="100" fill="#EEEEEE" stroke="#777777"/>
+  <text x="275" y="270" font-family="serif" fill="#111111">Check</text>
+  <path d="M400 190 L480 190" stroke="#333333" stroke-width="2" fill="none"/>
+  <circle id="result" cx="525" cy="190" r="50" fill="#EEEEEE" stroke="#777777"/>
+  <text x="495" y="270" font-family="serif" fill="#111111">Result</text>
+</svg>
