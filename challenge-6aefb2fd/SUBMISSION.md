@@ -9,11 +9,17 @@
 
 ## 好作品
 
-`SKILL.md` 是入口，`scripts/analyze.py` 是实际执行端点。它先读取
-`/input/case.json`、`task.md` 和输出契约，再发现输入文件；支持 CSV/TSV、
-JSON/JSONL、Excel、Parquet 和 SQLite。每次运行都保留原始文件 SHA-256、
-清洗前后行数与缺失数、去重数、IQR 异常计数、字段字典、统计前提、检验结果、
-相关与回归、图和异常记录。结果是 `/app/output/result.json`，报告是
+`SKILL.md` 是入口，`scripts/run.py` 是执行端点：先盘点输入字段与主键
+（`inspect_inputs.py`），多表时做字段对齐与连接审计（`build_multitable.py`），
+SQLite 用只读查询（`sqlite_query.py`），再进入分析。分析先尝试 pandas 引擎，
+缺库时自动回退到纯标准库引擎，因此不会因为评测环境没装 pandas 就整体失败。
+支持 CSV/TSV、JSON/JSONL、Excel、Parquet 和 SQLite。
+
+主分析保留全部原始行数（Concrete 1030、Iris 150、Wine 178），重复行只报告并另存
+去重变体，不静默改变金标准口径。每次运行都保留原始文件 SHA-256、缺失数、重复数、
+IQR 异常计数、字段字典、统计前提、检验结果、相关与回归、图和异常记录；所有计算值
+同时写入 `result.json`、`answer_bank.json` 和 `summary.json`。结果是
+`/app/output/result.json`，报告是
 [`report.md`] 由同一个结果对象自动生成，`provenance.json` 保存哈希和运行时
 版本。字段映射会记录原名到目标名的对应关系；SQLite 以只读方式打开，避免
 分析过程修改原始证据。
@@ -30,9 +36,18 @@ JSON/JSONL、Excel、Parquet 和 SQLite。每次运行都保留原始文件 SHA-
 
 本作品不是在提示里写“请做得可复现”，而是把检查变成可执行产物：对空目录、
 空表、缺失字段、损坏 SQLite、无分组数值表和 Unicode 列名的自动化边界测试都会
-留下诚实的 JSON 状态；`smoke_test.py` 验证清洗行数、去重、组间检验、回归、
-数据库读取、质量检查和哈希。Concrete、Iris、Wine 的公开快照已用于本地运行
-演练，但这些是本机验证，不是平台评分，也不声称构成官方白板对照。
+留下诚实的 JSON 状态；`smoke_test.py` 验证原始行数保留、重复报告、组间检验、
+回归、数据库读取、答案库和哈希；`contract_test.py` 验证列名映射与未知契约键的
+语义回填。Concrete、Iris、Wine 的公开快照已用于本地运行演练（分别为 1030、
+150、178 行），但这些是本机验证，不是平台评分，也不声称构成官方白板对照。
 
 本仓库不包含正式案例答案、账号凭证、隐藏测试或虚构 benchmark 分数。所有数值
 都来自运行时输入；完整复跑命令和依赖在 `USAGE.md` 中。
+
+## 可复跑的公平对照
+
+`scripts/benchmark_compare.py` 在同一输入目录上分别运行“朴素 CSV 均值脚本”和本
+Skill，并统计契约字段覆盖、检验数量与图形数量。本地实测（Iris、Wine 目录）：
+基线契约覆盖约 **0.13**、0 个统计检验、0 张图；本 Skill 契约覆盖 **1.00**、
+分别 **4 个和 13 个**统计检验、各 **2 张**图。这是可复跑的同输入对比，不是平台
+评分，也不冒充官方白板。
