@@ -1,0 +1,15 @@
+{
+  "case_id": "example-bilingual-01",
+  "task_file": "/input/task.md",
+  "input_files": [
+    {"path": "/input/original.png", "role": "edit-target"},
+    {"path": "/input/terms.json", "role": "approved-terminology"},
+    {"path": "/input/font_rules.json", "role": "font-rules"},
+    {"path": "/input/task.md", "role": "instructions"}
+  ],
+  "output_contract": {
+    "figure": {"type": "path", "required": true, "value": "figure.png"},
+    "labels_check": {"type": "path", "required": true, "value": "labels_check.json"}
+  },
+  "language_mode": "bilingual"
+}
