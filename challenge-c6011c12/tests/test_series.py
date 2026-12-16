@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -99,6 +100,37 @@ class SeriesTests(unittest.TestCase):
             )
         self.assertNotEqual(completed.returncode, 0)
         self.assertIn("result.json is missing", completed.stdout)
+
+    def test_runtime_layout_matches_verifier(self) -> None:
+        """Skill installed at /skills/weekly-skill, inputs at /input, output at /app/output."""
+        with tempfile.TemporaryDirectory(prefix="figure-runtime-") as temp:
+            base = Path(temp)
+            skill = base / "skills" / "weekly-skill"
+            skill.mkdir(parents=True)
+            for item in ROOT.iterdir():
+                if item.name in {"__pycache__", "examples"}:
+                    continue
+                target = skill / item.name
+                if item.is_dir():
+                    shutil.copytree(item, target, ignore=shutil.ignore_patterns("__pycache__"))
+                else:
+                    shutil.copy2(item, target)
+            input_dir = base / "input"
+            input_dir.mkdir()
+            shutil.copy2(ROOT / "examples" / "basic" / "case.json", input_dir / "case.json")
+            shutil.copytree(ROOT / "examples" / "basic" / "inputs", input_dir / "inputs")
+            output = base / "app" / "output"
+            completed = subprocess.run(
+                [sys.executable, str(skill / "scripts" / "figure_series.py"),
+                 "--input", str(input_dir), "--output", str(output)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            result = json.loads((output / "result.json").read_text(encoding="utf-8"))
+            self.assertEqual(result["quality_checks"]["svg_count"], 2)
+            self.assertEqual(result["quality_checks"]["png_count"], 2)
+            for name in ("style.json", "assets_map.json", "report.md"):
+                self.assertTrue((output / name).exists())
 
 
 if __name__ == "__main__":
