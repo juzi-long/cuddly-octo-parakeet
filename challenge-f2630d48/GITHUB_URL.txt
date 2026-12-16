@@ -1,0 +1,2 @@
+https://github.com/juzi-long/cuddly-octo-parakeet/tree/main/challenge-f2630d48
+SKILL.md, SUBMISSION.md, USAGE.md, scripts/label_plan.py, scripts/verify_labels.py, references/, examples/, tests/
