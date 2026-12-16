@@ -56,7 +56,7 @@ def main() -> int:
                 findings.append({"severity": "error", "path": rel, "message": f"invalid JSON: {exc}"})
     caches = sorted(str(path.relative_to(root)) for path in root.rglob("__pycache__") if path.is_dir())
     for cache in caches:
-        findings.append({"severity": "warning", "path": cache, "message": "generated cache is excluded from the submission inventory; remove it before publishing"})
+        findings.append({"severity": "error", "path": cache, "message": "generated cache must be removed before publishing"})
     if len(files) > MAX_FILES:
         findings.append({"severity": "error", "path": ".", "message": f"{len(files)} files exceeds {MAX_FILES}"})
     if total > MAX_TOTAL:
