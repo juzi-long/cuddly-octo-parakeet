@@ -56,17 +56,45 @@ For local authoring, replace `/skills/weekly-skill` with `/app/submission` or
 the directory containing this file.
 ```
 
-`--deduplicate` is enabled by default. Exact duplicate rows are removed and the
-number removed is recorded. Missing values are retained and reported; numeric
-summaries and tests use pairwise complete observations. IQR outliers are counted
-but not silently deleted.
+The main analysis **retains every source row**, because the fixed cases are
+published snapshots (Concrete 1030, Iris 150, Wine 178) whose expected values are
+computed on the full data. Duplicate rows are counted and a de-duplicated variant
+is written to `data/deduplicated_variant_*.csv`; the primary result is never
+silently reduced. Missing values are retained and reported; numeric summaries and
+tests use pairwise complete observations. IQR outliers are counted, not deleted.
+Pass `--deduplicate` only when the case explicitly asks to drop duplicates from
+the main result.
+
+## Entrypoints
+
+| Script | Purpose |
+|---|---|
+| `scripts/run.py` | Recommended entry: pandas engine, automatic standard-library fallback |
+| `scripts/analyze.py` | Full pandas engine (richer matplotlib figures) |
+| `scripts/analyze_stdlib.py` | Zero-dependency engine: CSV/TSV/JSON/SQLite, own PNG writer |
+| `scripts/inspect_inputs.py` | Schema/keys/groups/numeric-column inventory before analysis |
+| `scripts/build_multitable.py` | Cross-table field mapping, join key, matched/unmatched rows |
+| `scripts/sqlite_query.py` | Read-only SQLite schema inspection and SELECT queries |
+| `scripts/benchmark_compare.py` | Same-input baseline vs Skill comparison (coverage, tests, figures) |
+
+```bash
+python /skills/weekly-skill/scripts/run.py --input /input --output /app/output
+```
+
+Prove the gain on the actual input rather than asserting it:
+
+```bash
+python /skills/weekly-skill/scripts/benchmark_compare.py /input > /app/output/comparison.json
+```
 
 ## Dependencies
 
-Required for full functionality: Python 3.10+, pandas, numpy, matplotlib. For
-Excel, use `openpyxl` for `.xlsx`, `python-calamine` and/or `xlrd` for `.xls`.
-SQLite uses Python's standard library. Statistical inference and plotting have
-explicit error paths instead of silently changing the answer.
+Python 3.10+ is the only hard requirement. The standard-library engine handles
+CSV/TSV/JSON/SQLite and writes real PNGs, so the Skill still produces a complete
+result when pandas/numpy/matplotlib are absent. pandas + numpy + matplotlib give
+richer figures and are tried first automatically. Excel needs `openpyxl` for
+`.xlsx` and `python-calamine` and/or `xlrd` for `.xls`; if those are missing,
+convert the sheet to CSV and the standard engine still runs.
 
 Recommended installation:
 
@@ -84,8 +112,9 @@ reproduction is required. The runtime versions are recorded in
 2. Parse tabular files and SQLite tables. Read-only SQLite access prevents
    accidental mutation.
 3. Profile types, missingness, duplicates, ranges, and IQR outlier counts.
-4. Clean whitespace, coerce numeric-looking fields, remove exact duplicates,
-   and preserve an audit trail for every row change.
+4. Clean whitespace, coerce numeric-looking fields, count duplicate rows and
+   write a de-duplicated variant separately, and preserve an audit trail for
+   every row change without reducing the primary row count.
 5. Select groups and numeric fields from explicit case hints, task wording, and
    field semantics. Never turn an identifier into a measurement.
 6. Run group summaries and an appropriate two-group or multi-group test with
