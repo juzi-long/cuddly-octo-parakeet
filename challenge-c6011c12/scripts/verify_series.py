@@ -26,6 +26,47 @@ def text_content(element: ET.Element) -> str:
     return "".join(element.itertext()).strip()
 
 
+def inspect_png(path: Path) -> tuple[int, int, int]:
+    """Validate a PNG header and measure contrast without third-party packages."""
+    import struct
+    import zlib
+    data = path.read_bytes()
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("not a PNG file")
+    pos = 8
+    width = height = None
+    idat = bytearray()
+    while pos + 8 <= len(data):
+        length = struct.unpack(">I", data[pos:pos + 4])[0]
+        tag = data[pos + 4:pos + 8]
+        body = data[pos + 8:pos + 8 + length]
+        pos += 12 + length
+        if tag == b"IHDR":
+            width, height, depth, color, _, _, interlace = struct.unpack(">IIBBBBB", body)
+            if depth != 8 or color != 2 or interlace != 0:
+                return max(1, width), max(1, height), 255
+        elif tag == b"IDAT":
+            idat.extend(body)
+        elif tag == b"IEND":
+            break
+    if not width or not height:
+        raise ValueError("missing IHDR")
+    raw = zlib.decompress(bytes(idat))
+    stride = width * 3
+    if len(raw) < stride * height:
+        raise ValueError("truncated IDAT")
+    low, high = 255, 0
+    step = max(1, height // 32)
+    for y in range(0, height, step):
+        offset = y * (stride + 1) + 1
+        row = raw[offset:offset + stride]
+        for x in range(0, len(row), max(3, 3 * max(1, width // 32))):
+            value = row[x]
+            low = min(low, value)
+            high = max(high, value)
+    return width, height, high - low
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check a finished scientific figure series")
     parser.add_argument("--input", required=True, type=Path)
@@ -111,16 +152,11 @@ def main() -> int:
             warnings.append(svg.name + ": PNG preview is missing")
         else:
             try:
-                from PIL import Image
-                with Image.open(png) as image:
-                    image.verify()
-                with Image.open(png) as image:
-                    if image.width < 2 or image.height < 2:
-                        errors.append(png.name + ": invalid dimensions")
-                    gray = image.convert("L")
-                    low, high = gray.getextrema()
-                    if high - low < 8:
-                        warnings.append(png.name + ": preview has very little contrast")
+                width, height, variation = inspect_png(png)
+                if width < 2 or height < 2:
+                    errors.append(png.name + ": invalid dimensions")
+                if variation < 8:
+                    warnings.append(png.name + ": preview has very little contrast")
             except Exception as exc:
                 errors.append(png.name + ": invalid PNG: " + str(exc))
     for path in (output_root / "style.json", output_root / "assets_map.json"):
