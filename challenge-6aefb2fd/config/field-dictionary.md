@@ -31,6 +31,7 @@
 
 Missing cells are retained by default and counted by column. Numeric summaries use
 pairwise complete observations. IQR outliers are counted, not deleted. Exact
-duplicate rows are removed by default and counted. A case-specific policy must be
-written into the case/task and reflected in a subsequent revision; the skill does
-not silently change it at analysis time.
+duplicate rows are counted and a de-duplicated variant is written separately; the
+primary analysis keeps every source row so results match the published snapshot.
+A case-specific policy is written into the case/task and reflected in the run
+record; the skill does not silently change the primary row count.
