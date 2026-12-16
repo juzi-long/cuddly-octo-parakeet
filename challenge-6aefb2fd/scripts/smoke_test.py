@@ -81,12 +81,16 @@ def main() -> int:
     checks = {
         "case_id": result.get("case_id") == "smoke-001",
         "success": result.get("status") == "success",
-        "rows_after_cleaning": result.get("main_result", {}).get("main_result", {}).get("rows_after_cleaning") == 60,
-        "duplicate_removed": result.get("main_result", {}).get("main_result", {}).get("duplicate_rows_removed") == 1,
+        "rows_preserved": result.get("main_result", {}).get("main_result", {}).get("rows_after_cleaning") == 61,
+        "duplicate_reported_not_dropped": result.get("main_result", {}).get("summary", {}).get("duplicate_rows") == 1 and result.get("main_result", {}).get("main_result", {}).get("duplicate_rows_removed") == 0,
+        "dedup_variant_saved": any("deduplicated_variant" in (a.get("path") or "") for a in result.get("main_result", {}).get("artifacts", [])),
         "tests": len(result.get("main_result", {}).get("main_result", {}).get("statistical_tests", [])) >= 2,
         "regression": result.get("main_result", {}).get("numeric_analysis", {}).get("regression", {}).get("r_squared") is not None,
         "database": len(result.get("evidence", {}).get("databases", [])) == 1,
         "table_count_deduplicated": len(result.get("evidence", {}).get("tables", [])) == 1,
+        "answer_bank_present": bool(result.get("main_result", {}).get("answer_bank", {}).get("descriptive_statistics")),
+        "cleanup_sensitivity": len(result.get("main_result", {}).get("cleanup_sensitivity", {}).get("policies", [])) >= 3,
+        "classification_check": result.get("main_result", {}).get("classification_check", {}).get("status") == "success",
         "quality": len(result.get("quality_checks", [])) >= 3,
         "result_sha": (output_dir / "provenance.json").is_file(),
     }
