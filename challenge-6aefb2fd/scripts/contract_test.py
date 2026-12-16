@@ -18,7 +18,7 @@ def main() -> int:
     input_dir = root / "input"
     output_dir = root / "output"
     input_dir.mkdir()
-    (input_dir / "data.csv").write_text("Arm,Measure\nA,1\nA,2\nB,3\nB,4\n", encoding="utf-8")
+    (input_dir / "data.csv").write_text("Arm,Measure,Other\nA,1,2\nA,2,4\nB,3,7\nB,4,9\n", encoding="utf-8")
     contract = {
         "required_fields": [
             "case_id",
@@ -31,6 +31,11 @@ def main() -> int:
             "quality_checks",
             "regression",
             "correlations",
+            "row_count",
+            "duplicate_count",
+            "mean_value",
+            "group_p_value",
+            "value_correlation",
         ]
     }
     (input_dir / "case.json").write_text(json.dumps({"case_id": "contract-1", "group_column": "group", "target": "value", "column_map": {"Arm": "group", "Measure": "value"}, "output_contract": contract}), encoding="utf-8")
@@ -47,6 +52,9 @@ def main() -> int:
         "all_contract_keys_present": all(key in result for key in contract["required_fields"]),
         "case_id": result.get("case_id") == "contract-1",
         "column_map_applied": result.get("main_result", {}).get("summary", {}).get("selected_group_column") == "group",
+        "semantic_row_count": result.get("row_count") == 4,
+        "semantic_mean_value": isinstance(result.get("mean_value"), (int, float)),
+        "semantic_p_value": isinstance(result.get("group_p_value"), (int, float)),
         "report_exists": (output_dir / "report.md").exists(),
         "provenance_exists": (output_dir / "provenance.json").exists(),
     }
