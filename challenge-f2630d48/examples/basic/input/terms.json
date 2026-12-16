@@ -1,0 +1,18 @@
+{
+  "replacements": [
+    {
+      "id": "node-control",
+      "source": "Ctrl",
+      "target": {"zh": "对照组", "en": "Control group"},
+      "language": "bilingual",
+      "location": {"bbox": [38, 43, 196, 101], "object_id": "node-control"}
+    },
+    {
+      "id": "node-treatment",
+      "source": "Treat",
+      "target": {"zh": "处理组", "en": "Treatment group"},
+      "language": "bilingual",
+      "location": {"bbox": [343, 43, 506, 101], "object_id": "node-treatment"}
+    }
+  ]
+}
