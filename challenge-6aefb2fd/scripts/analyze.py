@@ -156,8 +156,10 @@ def discover_inputs(input_dir: Path) -> dict[str, Any]:
     def usable(p: Path) -> bool:
         if any(part.startswith(".") for part in p.parts):
             return False
-        # Never treat our own generated output/analysis artifacts as inputs.
-        if any(part in {"output", "out", "work", "_work", "figures", "data", "matplotlib-cache"} for part in p.parts):
+        # Never treat our own generated output artifacts as inputs. Directory
+        # names like data/ or figures/ are legitimate in an input tree, so only
+        # explicit artifact file names and the known output dir are excluded.
+        if p.name in {"matplotlib-cache"}:
             return False
         if out_dir and (str(p).startswith(str(out_dir))):
             return False
