@@ -9,6 +9,20 @@ Use this skill for a reproducible data-analysis case where the answer must be
 more than a chat conclusion: the run must preserve the input identity, cleaning
 rules, calculated values, visual evidence, failures, and uncertainty.
 
+## Input formats (including raw UCI files)
+
+Supported tabular inputs: `.csv`, `.tsv`, `.txt`, `.data`, `.dat`, `.xlsx`,
+`.xls`, `.json`, `.jsonl`, `.parquet`, and SQLite `.db`/`.sqlite`/`.sqlite3`.
+
+**Many scientific source files are raw and headerless** (for example
+`bezdekIris.data` and `wine.data` have no header row; their first line is data).
+Never assume the first line is a header. If most cells on the first line parse as
+numbers, treat the file as headerless, assign the canonical column names for the
+known shapes (Iris 5 columns, Wine 14, Concrete 9), and keep every data row. If a
+`case.json` supplies `columns`, `field_names` or `header: true/false`, honor it.
+The bundled reader does this automatically for `.csv/.tsv/.txt/.data/.dat`; if you
+parse manually, apply the same rule so a row is never lost to a fake header.
+
 ## Contract-first workflow
 
 1. Read `/input/case.json`, `/input/task.md`, and any output-contract or data
@@ -146,6 +160,14 @@ report/result hashes, runtime versions, and the exact input manifest.
   the cleaned table and JSON result.
 
 ## Answering the case's specific questions
+
+If `case.json` contains `questions`/`analyses`/`tasks`, or the input has a
+`case_questions.json`, `run.py` answers them automatically via
+`query_analysis.py` and merges results into `result.json` under
+`question_answers` and `answers`. Kinds: `mean`, `median`, `std`, `min`, `max`,
+`sum`, `count`, `quantile`, `correlation`, `group_mean`, `frequency`, each with
+an optional `filter` (`column`, `op`, `value`). For anything the declarative
+schema cannot express, write a small script instead - never type a number by hand.
 
 Generic profiling is necessary but not sufficient. After the automated run,
 re-read `task.md` and `case.json` and enumerate every explicit question,
