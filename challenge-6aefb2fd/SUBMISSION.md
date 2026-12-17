@@ -13,7 +13,7 @@
 （`inspect_inputs.py`），多表时做字段对齐与连接审计（`build_multitable.py`），
 SQLite 用只读查询（`sqlite_query.py`），再进入分析。分析先尝试 pandas 引擎，
 缺库时自动回退到纯标准库引擎，因此不会因为评测环境没装 pandas 就整体失败。
-支持 CSV/TSV、JSON/JSONL、Excel、Parquet 和 SQLite。
+支持 CSV/TSV/DATA/DAT（含无表头原始文件）、JSON/JSONL、Excel、Parquet 和 SQLite。
 
 主分析保留全部原始行数（Concrete 1030、Iris 150、Wine 178），重复行只报告并另存
 去重变体，不静默改变金标准口径。每次运行都保留原始文件 SHA-256、缺失数、重复数、
