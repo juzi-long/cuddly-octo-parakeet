@@ -71,11 +71,12 @@ the main result.
 |---|---|
 | `scripts/run.py` | Recommended entry: pandas engine, automatic standard-library fallback |
 | `scripts/analyze.py` | Full pandas engine (richer matplotlib figures) |
-| `scripts/analyze_stdlib.py` | Zero-dependency engine: CSV/TSV/JSON/SQLite, own PNG writer |
+| `scripts/analyze_stdlib.py` | Zero-dependency engine: CSV/TSV/DATA/JSON/SQLite, own PNG writer |
 | `scripts/inspect_inputs.py` | Schema/keys/groups/numeric-column inventory before analysis |
 | `scripts/build_multitable.py` | Cross-table field mapping, join key, matched/unmatched rows |
 | `scripts/sqlite_query.py` | Read-only SQLite schema inspection and SELECT queries |
 | `scripts/benchmark_compare.py` | Same-input baseline vs Skill comparison (coverage, tests, figures) |
+| `scripts/query_analysis.py` | Declarative answers to explicit case questions (mean/group/corr/filter) |
 
 ```bash
 python /skills/weekly-skill/scripts/run.py --input /input --output /app/output
@@ -85,6 +86,21 @@ Prove the gain on the actual input rather than asserting it:
 
 ```bash
 python /skills/weekly-skill/scripts/benchmark_compare.py /input > /app/output/comparison.json
+```
+
+### Raw and headerless files
+
+`.data` and `.dat` are accepted. If a file has no header row (e.g.
+`bezdekIris.data`), the reader detects that the first line is numeric, assigns
+canonical column names, and keeps all rows. `case.json` may override this with
+`columns`/`field_names` or `header: true|false`.
+
+### Regression tests
+
+```bash
+python scripts/raw_input_test.py     # .data / .dat / .csv headerless handling
+python scripts/sqlite_input_test.py  # SQLite-only case produces a full result
+python scripts/query_analysis.py --input examples/input --output /tmp/qa.json  # explicit questions
 ```
 
 ## Dependencies
