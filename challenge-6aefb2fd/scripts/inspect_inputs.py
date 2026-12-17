@@ -48,7 +48,7 @@ def main() -> int:
     for path in sorted(p for p in root.rglob("*") if p.is_file()):
         rel = str(path.relative_to(root))
         item = {"path": rel, "bytes": path.stat().st_size, "sha256": sha(path), "kind": path.suffix.lower().lstrip(".") or "unknown"}
-        if path.suffix.lower() in {".csv", ".tsv", ".txt"}:
+        if path.suffix.lower() in {".csv", ".tsv", ".txt", ".data", ".dat"}:
             try:
                 columns, rows = read_head(path)
                 item.update({"columns": columns, "sample_rows": rows[:5], "sampled_rows": len(rows)})
