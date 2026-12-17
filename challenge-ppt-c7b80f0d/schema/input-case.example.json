@@ -1,0 +1,8 @@
+{
+  "case_id": "example-001",
+  "max_slides": 10,
+  "audience": "academic peers",
+  "duration_min": 12,
+  "venue": "Weekly Group Meeting",
+  "_comment": "case.json fields are all optional. The skill also reads max_slides/audience/duration from task.md if absent here."
+}
