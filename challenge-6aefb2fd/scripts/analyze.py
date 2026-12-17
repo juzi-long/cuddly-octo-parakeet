@@ -1683,6 +1683,9 @@ def main() -> int:
     ]
     result["runtime"] = {"python": sys.version, "platform": platform.platform(), "seconds": round(time.time() - started, 3), "generated_at": utc_now()}
     result["change_log"] = [{"at": utc_now(), "change": "performed contract-driven import, cleaning, analysis, visualization and result assembly"}]
+    # Persist a valid base result before optional enrichment. Any later failure
+    # must not turn a completed analysis into a zero-output run.
+    dump_json(output_dir / "result.json", result)
     if primary:
         numeric = primary.get("numeric_analysis") or {}
         reg = numeric.get("regression") or {}
@@ -1730,14 +1733,21 @@ def main() -> int:
                 "evidence": {"answer_bank_key": "regression", "source": primary.get("source"), "source_sha256": primary.get("source_sha256"), "n": reg.get("n_complete_cases")},
                 "status": "computed",
             })
-    contract_fill(result, contract)
+    try:
+        contract_fill(result, contract)
+    except Exception as exc:
+        result.setdefault("exceptions", []).append({"kind": "contract_fill", "message": str(exc)})
     dump_json(output_dir / "result.json", result)
-    report_text = build_markdown_report(result, analyses, output_dir / "report.md")
-    result["report"] = {"markdown_path": str(output_dir / "report.md"), "sha256": hashlib.sha256(report_text.encode("utf-8")).hexdigest(), "generated_from": str(output_dir / "result.json"), "number_source": "result.json and referenced artifacts"}
-    dump_json(output_dir / "result.json", result)
+    try:
+        report_text = build_markdown_report(result, analyses, output_dir / "report.md")
+        result["report"] = {"markdown_path": str(output_dir / "report.md"), "sha256": hashlib.sha256(report_text.encode("utf-8")).hexdigest(), "generated_from": str(output_dir / "result.json"), "number_source": "result.json and referenced artifacts"}
+        dump_json(output_dir / "result.json", result)
+    except Exception as exc:
+        result.setdefault("exceptions", []).append({"kind": "report", "message": str(exc)})
     bank = result.get("main_result", {}).get("answer_bank") or result.get("answer_bank") or {}
-    dump_json(output_dir / "answer_bank.json", bank)
-    dump_json(output_dir / "summary.json", {
+    try:
+        dump_json(output_dir / "answer_bank.json", bank)
+        dump_json(output_dir / "summary.json", {
         "case_id": result.get("case_id"),
         "status": result.get("status"),
         "rows": bank.get("n_rows"),
@@ -1751,14 +1761,20 @@ def main() -> int:
         "correlations": bank.get("correlations", []),
         "regression": bank.get("regression"),
         "exceptions": result.get("exceptions", []),
-        "limitations": result.get("limitations", []),
-    })
+            "limitations": result.get("limitations", []),
+        })
+    except Exception:
+        pass
     try:
         dump_json(work_dir / "result.json", result)
     except Exception:
         pass
-    (output_dir / "analysis.log").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    provenance = {
+    try:
+        (output_dir / "analysis.log").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except Exception:
+        pass
+    try:
+        provenance = {
         "schema": SCHEMA,
         "result_sha256": sha256_file(output_dir / "result.json"),
         "report_sha256": sha256_file(output_dir / "report.md"),
@@ -1768,9 +1784,11 @@ def main() -> int:
             "pandas": getattr(__import__("pandas"), "__version__", None),
             "numpy": getattr(__import__("numpy"), "__version__", None),
             "matplotlib": getattr(__import__("matplotlib"), "__version__", None),
-        },
-    }
-    (output_dir / "provenance.json").write_text(json.dumps(provenance, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            },
+        }
+        (output_dir / "provenance.json").write_text(json.dumps(provenance, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except Exception:
+        pass
     print(json.dumps({"status": result["status"], "output": str(output_dir), "result": str(output_dir / "result.json"), "tables": len(analyses), "exceptions": len(result["exceptions"])}, ensure_ascii=False))
     return 0 if result["status"] == "success" or not args.no_strict else 0
 
