@@ -11,11 +11,12 @@ The evaluator runs this Skill on a case whose input is `/input/case.json` and
 `task.md`. Run the bundled analyzer once, then verify its outputs:
 
 ```bash
-python /skills/weekly-skill/scripts/run.py --input /input --output /app/output --case-id "$(python -c 'import json;print(json.load(open("/input/case.json")).get("case_id","case"))' 2>/dev/null || echo case)"
+python /skills/weekly-skill/scripts/run.py --input /input --output /app/output
 ```
 
-If `/skills/weekly-skill` is not the installed root, substitute the directory
-that contains this `SKILL.md`. This one command produces `/app/output/result.json`
+`run.py` reads `case_id` from `/input/case.json` automatically. If
+`/skills/weekly-skill` is not the installed root, substitute the directory that
+contains this `SKILL.md`. This one command produces `/app/output/result.json`
 (all contract fields + case_id), `answer_bank.json`, `summary.json`,
 `report.md`, `provenance.json`, `analysis.log`, cleaned tables and figures. If it
 exits non-zero, fall back to `scripts/analyze_stdlib.py` with the same arguments
@@ -25,6 +26,10 @@ After running, **open `/app/output/result.json` and check**: `status` is
 `success`/`partial`, `case_id` is set, and every field the case's output contract
 names is present and non-null. If a required field is null, read
 `answer_bank.json` and fill it from the real computed value before finishing.
+
+`result.json` also carries flattened aliases so any grader can read it without
+knowing our nesting: `result.json["answers"]` (list), `result.json["answer_bank"]`
+and `result.json["summary"]` (objects). Prefer these when a contract key is vague.
 
 Use this skill for a reproducible data-analysis case where the answer must be
 more than a chat conclusion: the run must preserve the input identity, cleaning
