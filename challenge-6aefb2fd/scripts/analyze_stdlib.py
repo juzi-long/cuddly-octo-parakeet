@@ -312,6 +312,24 @@ def png_scatter(points: list[tuple[float, float]], path: Path, width: int = 560,
     path.write_bytes(payload)
 
 
+def _is_number(token: str) -> bool:
+    try:
+        float(str(token).strip().replace(",", "."))
+        return True
+    except (ValueError, TypeError):
+        return False
+
+
+KNOWN_NAMES = {
+    5: ["sepal_length", "sepal_width", "petal_length", "petal_width", "class"],
+    14: ["class", "alcohol", "malic_acid", "ash", "alcalinity_of_ash", "magnesium",
+         "total_phenols", "flavanoids", "nonflavanoid_phenols", "proanthocyanins",
+         "color_intensity", "hue", "od280_od315", "proline"],
+    9: ["cement", "blast_furnace_slag", "fly_ash", "water", "superplasticizer",
+        "coarse_aggregate", "fine_aggregate", "age", "compressive_strength"],
+}
+
+
 def read_csv_rows(path: Path) -> tuple[list[str], list[dict[str, Any]]]:
     text = None
     for encoding in ("utf-8-sig", "utf-8", "gb18030", "latin-1"):
@@ -326,7 +344,23 @@ def read_csv_rows(path: Path) -> tuple[list[str], list[dict[str, Any]]]:
     if delimiter is None:
         sample = text[:4096]
         delimiter = max([",", ";", "\t", "|"], key=lambda c: sample.count(c))
-    reader = csv.DictReader(text.splitlines(), delimiter=delimiter)
+    lines = text.splitlines()
+    if not lines:
+        return [], []
+    first = next((csv.reader([ln], delimiter=delimiter).__next__() for ln in lines if ln.strip()), [])
+    cells = [str(c).strip() for c in first]
+    headerless = sum(1 for c in cells if _is_number(c)) >= max(2, int(0.5 * len(cells))) if cells else False
+    if headerless:
+        columns = KNOWN_NAMES.get(len(cells), [f"col_{i+1}" for i in range(len(cells))])
+        reader = csv.reader(lines, delimiter=delimiter)
+        rows = []
+        for parts in reader:
+            if not any(str(p).strip() for p in parts):
+                continue
+            row = {columns[i]: (parts[i].strip() if i < len(parts) else "") for i in range(len(columns))}
+            rows.append(row)
+        return columns, rows
+    reader = csv.DictReader(lines, delimiter=delimiter)
     columns = [str(c).strip() for c in (reader.fieldnames or [])]
     rows = []
     for raw in reader:
@@ -692,7 +726,7 @@ def main() -> int:
     for path in files:
         suffix = path.suffix.lower()
         try:
-            if suffix in {".csv", ".tsv", ".txt"}:
+            if suffix in {".csv", ".tsv", ".txt", ".data", ".dat"}:
                 columns, rows = read_csv_rows(path)
                 index += 1
                 analyses.append(analyze_table(str(path), columns, rows, case, contract, output_dir, index))
@@ -717,7 +751,20 @@ def main() -> int:
             exceptions.append({"kind": "table_failure", "source": str(path), "message": str(exc)})
     if not analyses:
         limitations.append("No supported table was readable. CSV/TSV, JSON records and SQLite are supported without optional packages; convert Excel to CSV or install openpyxl/calamine/xlrd.")
-    primary = next((a for a in analyses if a.get("status") == "success"), None)
+    success = [a for a in analyses if a.get("status") == "success"]
+    primary = None
+    if success:
+        want_group = str(case.get("group_column") or case.get("group") or "").lower()
+        want_target = str(case.get("target") or case.get("target_column") or "").lower()
+        def score(a):
+            cols = [str(c).lower() for c in (a.get("table", {}) or {}).get("column_names", [])]
+            s = 0
+            if want_group and want_group in cols:
+                s += 10
+            if want_target and want_target in cols:
+                s += 10
+            return (s, (a.get("table", {}) or {}).get("rows", 0))
+        primary = max(success, key=score)
     main_result: dict[str, Any] = {"case_id": case_id}
     if primary:
         main_result.update({
