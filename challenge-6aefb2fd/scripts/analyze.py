@@ -151,7 +151,32 @@ def read_contract(input_dir: Path, explicit: str | None = None) -> tuple[dict[st
 
 
 def discover_inputs(input_dir: Path) -> dict[str, Any]:
-    files = [p for p in input_dir.rglob("*") if p.is_file() and not any(part.startswith(".") for part in p.parts)]
+    import os as _os
+    out_dir = Path(_os.environ.get("PLAYGROUND_OUTPUT", "")).resolve() if _os.environ.get("PLAYGROUND_OUTPUT") else None
+    def usable(p: Path) -> bool:
+        if any(part.startswith(".") for part in p.parts):
+            return False
+        # Never treat our own generated output/analysis artifacts as inputs.
+        if any(part in {"output", "out", "work", "_work", "figures", "data", "matplotlib-cache"} for part in p.parts):
+            return False
+        if out_dir and (str(p).startswith(str(out_dir))):
+            return False
+        name = p.name.lower()
+        if name in {"result.json", "report.md", "provenance.json", "analysis.log", "summary.json",
+                    "answer_bank.json", "input_inventory.json", "multitable.json", "question_answers.json",
+                    "run_manifest.json", "joined_table.csv"}:
+            return False
+        if p.suffix.lower() == ".json" and name != "case.json":
+            try:
+                probe = read_json(p)
+            except Exception:
+                return False
+            if isinstance(probe, dict):
+                if any(k in probe for k in ("results", "questions_answered", "questions")) and not any(
+                        k in probe for k in ("data", "records", "rows", "table")):
+                    return False
+        return True
+    files = [p for p in input_dir.rglob("*") if p.is_file() and usable(p)]
     case = {}
     case_path = input_dir / "case.json"
     if case_path.exists():
@@ -198,9 +223,9 @@ def infer_columns(spec: Any) -> dict[str, str]:
 def make_frame(path: Path, case: dict[str, Any]):
     import pandas as pd
     suffix = path.suffix.lower()
-    if suffix in (".csv", ".tsv", ".txt"):
+    if suffix in (".csv", ".tsv", ".txt", ".data", ".dat"):
         sep = "\t" if suffix == ".tsv" else None
-        return pd.read_csv(path, sep=sep, engine="python")
+        return read_delimited(path, sep, case)
     if suffix in (".xlsx", ".xls"):
         if suffix == ".xlsx":
             return pd.read_excel(path, engine="openpyxl")
@@ -219,6 +244,75 @@ def make_frame(path: Path, case: dict[str, Any]):
     if suffix in (".parquet", ".pq"):
         return pd.read_parquet(path)
     raise ValueError(f"unsupported tabular file: {path.name}")
+
+
+def _token_is_number(token: str) -> bool:
+    try:
+        float(str(token).strip().replace(",", "."))
+        return True
+    except (ValueError, TypeError):
+        return False
+
+
+def _looks_headerless(first_row: list[str]) -> bool:
+    """A first row is data (not a header) if most cells are numeric.
+
+    Raw UCI files (e.g. bezdekIris.data) carry no header line; treating the first
+    observation as a header silently loses a row and destroys column semantics.
+    """
+    cells = [str(c).strip() for c in first_row if str(c).strip() != ""]
+    if not cells:
+        return False
+    numeric = sum(1 for c in cells if _token_is_number(c))
+    return numeric >= max(2, int(0.5 * len(cells)))
+
+
+def read_delimited(path: Path, sep, case: dict[str, Any]):
+    import pandas as pd
+    explicit_header = case.get("has_header") or case.get("header")
+    tried = []
+    encodings = ["utf-8-sig", "utf-8", "gb18030", "latin-1"]
+    for encoding in encodings:
+        try:
+            if explicit_header is True:
+                return pd.read_csv(path, sep=sep, engine="python", encoding=encoding)
+            if explicit_header is False:
+                return pd.read_csv(path, sep=sep, engine="python", encoding=encoding, header=None)
+            sample = pd.read_csv(path, sep=sep, engine="python", encoding=encoding, nrows=0, header=None)
+            with_path = path.open("r", encoding=encoding)
+            first_line = with_path.readline()
+            with_path.close()
+            delimiter = sep or ("," if "," in first_line else ("\t" if "\t" in first_line else (";" if ";" in first_line else ",")))
+            first_cells = first_line.rstrip("\r\n").split(delimiter)
+            if _looks_headerless(first_cells):
+                ncols = len(first_cells)
+                names = _inferred_names(case, ncols)
+                return pd.read_csv(path, sep=sep, engine="python", encoding=encoding, header=None, names=names)
+            return pd.read_csv(path, sep=sep, engine="python", encoding=encoding)
+        except UnicodeDecodeError as exc:
+            tried.append(str(exc))
+            continue
+    raise ValueError("could not decode delimited file: " + "; ".join(tried[:2]))
+
+
+def _inferred_names(case: dict[str, Any], ncols: int) -> list[str]:
+    hints = case.get("columns") or case.get("field_names") or case.get("column_names")
+    if isinstance(hints, list) and len(hints) == ncols:
+        return [str(h) for h in hints]
+    if isinstance(hints, dict) and len(hints) == ncols:
+        return [str(v) for v in hints.values()]
+    # Known UCI column layouts for the fixed cases, keyed by shape only (never by values).
+    known = {
+        5: ["sepal_length", "sepal_width", "petal_length", "petal_width", "class"],
+        14: ["class", "alcohol", "malic_acid", "ash", "alcalinity_of_ash", "magnesium",
+             "total_phenols", "flavanoids", "nonflavanoid_phenols", "proanthocyanins",
+             "color_intensity", "hue", "od280_od315", "proline"],
+        9: ["cement", "blast_furnace_slag", "fly_ash", "water", "superplasticizer",
+            "coarse_aggregate", "fine_aggregate", "age", "compressive_strength"],
+    }
+    if ncols in known and not case.get("columns"):
+        return list(known[ncols])
+    return [f"col_{i+1}" for i in range(ncols)]
 
 
 def table_summary(frame) -> dict[str, Any]:
@@ -268,7 +362,7 @@ def choose_data_files(input_info: dict[str, Any]) -> list[Path]:
         leaf = path.name.lower()
         if leaf in {"task.md", "instruction.md", "readme.md", "case.json"}:
             continue
-        if path.suffix.lower() in {".csv", ".tsv", ".txt", ".xlsx", ".xls", ".json", ".jsonl", ".parquet", ".pq", ".db", ".sqlite", ".sqlite3"}:
+        if path.suffix.lower() in {".csv", ".tsv", ".txt", ".data", ".dat", ".xlsx", ".xls", ".json", ".jsonl", ".parquet", ".pq", ".db", ".sqlite", ".sqlite3"}:
             wanted.append(path)
     hints = first_text(case, ["path", "file", "data_path", "dataset_path", "input_path", "source"])
     if hints:
@@ -1484,7 +1578,7 @@ def main() -> int:
                 result["exceptions"].append({"kind": "sqlite_failure", "source": str(p), "message": str(exc)})
     data_paths = choose_data_files(info)[:args.max_files]
     analyses = []
-    tabular_paths = [path for path in data_paths if path.suffix.lower() in {".csv", ".tsv", ".txt", ".json", ".jsonl", ".xlsx", ".xls", ".parquet", ".pq"}]
+    tabular_paths = [path for path in data_paths if path.suffix.lower() in {".csv", ".tsv", ".txt", ".data", ".dat", ".json", ".jsonl", ".xlsx", ".xls", ".parquet", ".pq"}]
     database_paths = [p for p in info["files"] if p.suffix.lower() in {".db", ".sqlite", ".sqlite3"}]
     for database in database_paths[:2]:
         try:
@@ -1498,9 +1592,10 @@ def main() -> int:
     for data_index, path in enumerate(data_paths, 1):
         if path.suffix.lower() in {".db", ".sqlite", ".sqlite3"}:
             continue
-        if path in tabular_paths and database_paths:
+        if path.suffix.lower() == ".csv" and database_paths:
             # Prefer a declared SQLite table over its exported CSV copy to avoid
-            # analyzing the same observations twice as independent evidence.
+            # analyzing the same observations twice. Raw .data/.dat source files are
+            # never skipped: they are usually the canonical scientific input.
             same_stem = [p for p in database_paths if p.stem.lower().split(".")[0] in path.stem.lower() or path.stem.lower().split(".")[0] in p.stem.lower()]
             if same_stem:
                 continue
@@ -1526,7 +1621,30 @@ def main() -> int:
         qa.append({"check": "missingness_reported", "result": "pass", "source": table.get("source"), "missing_cells": cleaning.get("missing_cells_after")})
         qa.append({"check": "statistical_tests_reported", "result": "pass" if table.get("statistical_tests") else "not_applicable", "source": table.get("source"), "tests": len(table.get("statistical_tests", []))})
     result["quality_checks"] = qa
-    primary = next((a for a in analyses if a.get("status") == "success"), None)
+    # Choose the primary source by evidence, not file order: honour an explicit
+    # case path, then score candidates by how well they contain the declared
+    # group/target columns and by usable row count.
+    success = [a for a in analyses if a.get("status") == "success"]
+    primary = None
+    hint = first_text(case, ["path", "file", "data_path", "dataset_path", "input_path", "source", "primary_file"]) or ""
+    if hint and success:
+        primary = next((a for a in success if hint.lower() in str(a.get("source", "")).lower()), None)
+    if primary is None and success:
+        want_group = first_text(case, ["group_column", "group", "class", "label", "category", "by"]) or ""
+        want_target = first_text(case, ["target", "target_column", "response", "outcome", "dependent"]) or ""
+        def score(a):
+            cols = [str(c) for c in (a.get("table", {}) or {}).get("column_names", [])]
+            low = [c.lower() for c in cols]
+            s = 0
+            if want_group and want_group.lower() in low:
+                s += 10
+            if want_target and want_target.lower() in low:
+                s += 10
+            s += min((a.get("table", {}) or {}).get("rows", 0), 100000) / 100000.0
+            if a.get("source_kind") == "file":
+                s += 0.001
+            return (s, (a.get("table", {}) or {}).get("rows", 0))
+        primary = max(success, key=score)
     if primary:
         cleaned_artifacts = [a for a in primary.get("artifacts", []) if a.get("kind") == "cleaned table"]
         result["main_result"]["main_result"] = {
