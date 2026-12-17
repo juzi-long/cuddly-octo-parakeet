@@ -62,6 +62,10 @@ def main() -> int:
     }
     (input_dir / "case.json").write_text(json.dumps(case, indent=2) + "\n", encoding="utf-8")
     (input_dir / "task.md").write_text("Compare groups, fit response, retain reproducible evidence.\n", encoding="utf-8")
+    # Headerless raw file with a non-CSV extension must be picked up too.
+    (input_dir / "raw_extra.data").write_text(
+        "\n".join(["1.0,2.0,A", "1.5,2.5,A", "3.0,4.0,B", "3.4,4.4,B", "5.0,6.0,C", "5.5,6.5,C"]) + "\n",
+        encoding="utf-8")
     env = dict(__import__("os").environ)
     env["PLAYGROUND_WORK"] = str(work_dir)
     env["MPLCONFIGDIR"] = str(root / "matplotlib-cache")
@@ -87,10 +91,13 @@ def main() -> int:
         "tests": len(result.get("main_result", {}).get("main_result", {}).get("statistical_tests", [])) >= 2,
         "regression": result.get("main_result", {}).get("numeric_analysis", {}).get("regression", {}).get("r_squared") is not None,
         "database": len(result.get("evidence", {}).get("databases", [])) == 1,
-        "table_count_deduplicated": len(result.get("evidence", {}).get("tables", [])) == 1,
+        "csv_sqlite_not_double_counted": not any(
+            "measurements.csv" in (t.get("source") or "") for t in result.get("evidence", {}).get("tables", [])
+        ),
         "answer_bank_present": bool(result.get("main_result", {}).get("answer_bank", {}).get("descriptive_statistics")),
         "cleanup_sensitivity": len(result.get("main_result", {}).get("cleanup_sensitivity", {}).get("policies", [])) >= 3,
         "classification_check": result.get("main_result", {}).get("classification_check", {}).get("status") == "success",
+        "raw_data_file_read": any("raw_extra.data" in (t.get("source") or "") for t in result.get("evidence", {}).get("tables", [])),
         "quality": len(result.get("quality_checks", [])) >= 3,
         "result_sha": (output_dir / "provenance.json").is_file(),
     }
