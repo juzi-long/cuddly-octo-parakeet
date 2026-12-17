@@ -33,7 +33,7 @@ def main() -> int:
     args = ap.parse_args()
     root = Path(args.input).resolve()
     report: dict = {"tables": [], "field_mapping": [], "join": None, "warnings": []}
-    paths = [p for p in sorted(root.rglob("*")) if p.suffix.lower() in {".csv", ".tsv", ".txt"}]
+    paths = [p for p in sorted(root.rglob("*")) if p.suffix.lower() in {".csv", ".tsv", ".txt", ".data", ".dat"}]
     loaded = []
     for path in paths:
         try:
