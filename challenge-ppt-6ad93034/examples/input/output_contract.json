@@ -1,0 +1,3 @@
+{
+  "required": ["case_id", "status", "editable_source", "export_artifact", "content_map", "compliance_checks", "exceptions"]
+}
