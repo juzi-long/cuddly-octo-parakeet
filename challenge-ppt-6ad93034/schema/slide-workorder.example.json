@@ -1,0 +1,10 @@
+{
+  "mode": "adapt",
+  "total_slides": 9,
+  "audience": "academic peers",
+  "time_minutes": 15,
+  "template": "artifacts/target-template.pptx",
+  "starting_deck": "artifacts/starting-deck.pptx",
+  "required_sections": ["motivation", "method", "results", "limitations", "conclusion"],
+  "must_preserve": ["R2 0.62", "RMSE 10.35 MPa", "1030 samples", "Figure 1", "Table 2"]
+}
