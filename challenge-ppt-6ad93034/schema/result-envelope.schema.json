@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paper-to-academic-presentation/result-envelope/v2",
+  "title": "Paper-to-academic-presentation result envelope (concrete editable task)",
+  "type": "object",
+  "required": ["case_id", "status", "main_result", "evidence", "render", "editable_source", "export_artifact", "content_map", "compliance_checks", "exceptions"],
+  "properties": {
+    "schema": {"type": "string"},
+    "skill_version": {"type": "string"},
+    "case_id": {"type": "string"},
+    "status": {"enum": ["success", "partial", "failed", "stuck"]},
+    "title": {"type": "string"},
+    "audience": {"type": "string"},
+    "language": {"type": "string"},
+    "input_identity": {"type": "object"},
+    "main_result": {
+      "type": "object",
+      "properties": {
+        "deck": {"type": ["object", "null"]},
+        "slides": {"type": "array"},
+        "evidence_map": {"type": "array"},
+        "speaker_notes": {"type": "object"},
+        "render": {"type": ["object", "null"]},
+        "constraints": {"type": "object"},
+        "compliance_checks": {"type": "array"},
+        "preservation": {"type": "object"}
+      }
+    },
+    "evidence": {"type": "array"},
+    "evidence_map": {"type": "array"},
+    "content_map": {"type": "array"},
+    "deck": {"type": ["object", "null"]},
+    "render": {"type": ["object", "null"]},
+    "editable_source": {"type": ["object", "null"]},
+    "export_artifact": {"type": ["object", "null"]},
+    "slides": {"type": "array"},
+    "compliance_checks": {"type": "array"},
+    "uncertainty": {"type": "array"},
+    "exceptions": {"type": "array"},
+    "limitations": {"type": "array"},
+    "quality_checks": {"type": "array"},
+    "workflow": {"type": "array"},
+    "change_log": {"type": "array"},
+    "runtime": {"type": "object"},
+    "contract": {"type": "object"}
+  },
+  "additionalProperties": true
+}
