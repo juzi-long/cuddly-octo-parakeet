@@ -1,0 +1,9 @@
+{
+  "mode": "generate",
+  "total_slides": 10,
+  "audience": "structural engineering lab meeting",
+  "time_minutes": 12,
+  "required_sections": ["motivation", "method", "results", "limitations", "conclusion"],
+  "must_preserve": ["R2 0.62", "RMSE 10.35 MPa", "1030 samples", "Figure 1", "Table 2"],
+  "notes": "Illustrative only. A formal case also supplies target-template.pptx and starting-deck.pptx in artifacts/."
+}
