@@ -1,0 +1,13 @@
+{
+  "case_id": "example-001",
+  "mode": "adapt",
+  "slide_count": 9,
+  "audience": "academic peers",
+  "duration_min": 15,
+  "venue": "Weekly Group Meeting",
+  "template": "artifacts/target-template.pptx",
+  "starting_deck": "artifacts/starting-deck.pptx",
+  "workorder": "artifacts/slide-workorder.json",
+  "must_preserve": ["R2 0.62", "Figure 1", "Table 2"],
+  "_comment": "All fields optional. A work order total_slides is treated as EXACT; task.md is also parsed."
+}
