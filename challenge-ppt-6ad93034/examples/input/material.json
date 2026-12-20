@@ -1,0 +1,4 @@
+{
+  "papers": [{"path": "paper.md", "role": "primary"}],
+  "notes": "illustrative example; a formal case supplies a real PDF plus a target template and starting deck"
+}
