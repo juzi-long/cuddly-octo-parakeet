@@ -1,0 +1,38 @@
+{
+  "python": ">=3.10",
+  "required_packages": {
+    "python-pptx": "editable PPTX authoring (primary builder, template placeholder fill)",
+    "pymupdf": "PDF text/figure extraction and PDF verification (import name: fitz or pymupdf)",
+    "pypdf": "PDF text fallback when PyMuPDF is unavailable",
+    "Pillow": "PNG preview rendering, non-blank checks, and composed-PDF export fallback",
+    "matplotlib": "font discovery + generating figure assets in tests"
+  },
+  "optional_packages": {
+    "python-pptx": "if missing, the stdlib OOXML writer pptx_stdlib.py is used instead"
+  },
+  "external_tools": {
+    "libreoffice_or_soffice": "optional; converts the PPTX to a font-true PDF. Without it, a real PDF is composed from the per-slide PNG previews."
+  },
+  "standard_library_fallback": [
+    "zipfile + xml (pptx_stdlib.py writes a valid editable PPTX without python-pptx)",
+    "http-free: no network required at run time"
+  ],
+  "fonts": {
+    "latin_default": "Calibri (substituted if unavailable)",
+    "cjk_default": "Microsoft YaHei / SimHei / Noto Sans CJK SC (auto-selected for Chinese decks)"
+  },
+  "concrete_task_inputs": {
+    "case.json": "case_id, mode, slide_count/total_slides, audience, duration_min, venue, template, starting_deck, must_preserve",
+    "material.json": "papers/sources with {path, role}; role=primary selects the main paper",
+    "artifacts/slide-workorder.json": "mode, total_slides (EXACT), audience, time_minutes, template, starting_deck, required_sections, must_preserve",
+    "artifacts/target-template.pptx": "real master/layout template to inherit (size, theme fonts, placeholders)",
+    "artifacts/starting-deck.pptx": "optional starting deck to adapt",
+    "output_contract.json": "case_id, status, editable_source, export_artifact, content_map, compliance_checks, exceptions"
+  },
+  "limits": {
+    "max_text_files": 50,
+    "max_each_text_file_kb": 500,
+    "max_total_text_kb": 2048,
+    "network_required": false
+  }
+}
