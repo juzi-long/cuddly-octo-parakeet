@@ -76,6 +76,7 @@ the main result.
 | `scripts/build_multitable.py` | Cross-table field mapping, join key, matched/unmatched rows |
 | `scripts/sqlite_query.py` | Read-only SQLite schema inspection and SELECT queries |
 | `scripts/benchmark_compare.py` | Same-input baseline vs Skill comparison (coverage, tests, figures) |
+| `scripts/query_analysis.py` | Declarative answers to explicit case questions (mean/group/corr/filter…) |
 
 ```bash
 python /skills/weekly-skill/scripts/run.py --input /input --output /app/output
