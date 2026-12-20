@@ -8,15 +8,19 @@ description: "Run an auditable multi-step scientific data analysis from a case d
 ## Fast path (do this first)
 
 The evaluator runs this Skill on a case whose input is `/input/case.json` and
-`task.md`. Run the bundled analyzer once, then verify its outputs:
+`task.md`. Run the bundled analyzer **once**, then verify its outputs. Use
+`python3` if `python` is not found (most Linux sandboxes only ship `python3`):
 
 ```bash
-python /skills/weekly-skill/scripts/run.py --input /input --output /app/output
+python3 /skills/weekly-skill/scripts/run.py --input /input --output /app/output || \
+python  /skills/weekly-skill/scripts/run.py --input /input --output /app/output
 ```
 
-`run.py` reads `case_id` from `/input/case.json` automatically. If
-`/skills/weekly-skill` is not the installed root, substitute the directory that
-contains this `SKILL.md`. This one command produces `/app/output/result.json`
+If neither interpreter resolves, read the input with any available tool and do
+the analysis directly, still writing `/app/output/result.json`. The script
+auto-detects a writable output root (`/app/output`, `/app/outputs`, `/output`).
+If `/skills/weekly-skill` is not the installed root, substitute the directory that
+contains this `SKILL.md`. This command produces `/app/output/result.json`
 (all contract fields + case_id), `answer_bank.json`, `summary.json`,
 `report.md`, `provenance.json`, `analysis.log`, cleaned tables and figures. If it
 exits non-zero, fall back to `scripts/analyze_stdlib.py` with the same arguments
@@ -186,6 +190,17 @@ report/result hashes, runtime versions, and the exact input manifest.
   the cleaned table and JSON result.
 
 ## Answering the case's specific questions
+
+If `case.json` has `questions` / `analyses` / `tasks`, or if the input contains
+`case_questions.json`, `run.py` answers them automatically through
+`query_analysis.py` and merges the results into `result.json` under
+`question_answers` and `answers`. Supported kinds: `mean`, `median`, `std`,
+`min`, `max`, `sum`, `count`, `quantile`, `correlation`, `group_mean`,
+`frequency`; each accepts an optional `filter` (`column`, `op`, `value`), e.g.
+`{"kind":"mean","column":"petal_length","filter":{"column":"sepal_length","op":">","value":6}}`.
+Every answer records `rows_used`, `rows_total`, source path and SHA-256. For a
+question this schema cannot express, write a short script and save its real
+output - never type a number by hand.
 
 Generic profiling is necessary but not sufficient. After the automated run,
 re-read `task.md` and `case.json` and enumerate every explicit question,
