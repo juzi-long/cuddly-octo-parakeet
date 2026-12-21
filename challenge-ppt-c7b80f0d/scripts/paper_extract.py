@@ -202,6 +202,58 @@ def _split_sentences(text: str, min_len: int = 12) -> list[str]:
 # PDF parsing
 # --------------------------------------------------------------------------- #
 
+def _page_text_column_aware(page) -> str:
+    """Return page text in correct reading order, collapsing a 2-column layout.
+
+    Single-column pages are returned as-is. For two-column pages we detect a
+    horizontal gutter from the x-extents of text blocks and emit the left column
+    top-to-bottom, then the right column, with full-width blocks (titles,
+    abstracts, captions) kept in vertical order. This prevents left/right column
+    sentences from interleaving, which otherwise breaks section parsing on
+    scientific papers."""
+    try:
+        blocks = page.get_text("blocks")
+    except Exception:  # noqa: BLE001
+        return page.get_text("text")
+    # blocks: (x0,y0,x1,y1,text,block_no,block_type); keep text blocks only
+    tb = [b for b in blocks if len(b) >= 5 and (b[6] if len(b) > 6 else 0) == 0 and str(b[4]).strip()]
+    if len(tb) < 4:
+        return page.get_text("text")
+    pw = page.rect.width
+    # Try to find a vertical gutter: a narrow x-band that few blocks cross.
+    best = None
+    for frac in (0.45, 0.5, 0.55):
+        gx = pw * frac
+        crossing = sum(1 for b in tb if b[0] < gx - 5 and b[2] > gx + 5)
+        left = sum(1 for b in tb if b[2] <= gx + 5)
+        right = sum(1 for b in tb if b[0] >= gx - 5)
+        two_col = crossing <= max(1, len(tb) * 0.15) and left >= 2 and right >= 2
+        if two_col:
+            best = gx
+            break
+    if best is None:
+        return page.get_text("text")
+    gx = best
+    def is_left(b):
+        return b[2] <= gx + 5
+    def is_right(b):
+        return b[0] >= gx - 5
+    spanning = [b for b in tb if not is_left(b) and not is_right(b)]
+    left = sorted([b for b in tb if is_left(b)], key=lambda b: (b[1], b[0]))
+    right = sorted([b for b in tb if is_right(b)], key=lambda b: (b[1], b[0]))
+    # Emit: any spanning blocks sorted by y, but interleave by region so a
+    # full-width title above columns stays first and captions stay in place.
+    # Simple robust approach: spanning blocks above the columns (title area),
+    # then left column, then right column, then spanning blocks below.
+    top_y = min([b[1] for b in (left + right)], default=0)
+    bot_y = max([b[3] for b in (left + right)], default=page.rect.height)
+    top_span = sorted([b for b in spanning if b[3] <= top_y + 5], key=lambda b: (b[1], b[0]))
+    mid_span = [b for b in spanning if b[3] > top_y + 5 and b[1] < bot_y - 5]
+    bot_span = sorted([b for b in spanning if b[1] >= bot_y - 5], key=lambda b: (b[1], b[0]))
+    out_blocks = top_span + left + right + mid_span + bot_span
+    return "\n".join(str(b[4]).rstrip() for b in out_blocks)
+
+
 def _extract_pdf(path: Path, images_dir: Path | None) -> PaperModel:
     warnings: list[str] = []
     pages: list[str] = []
@@ -213,7 +265,7 @@ def _extract_pdf(path: Path, images_dir: Path | None) -> PaperModel:
         doc = fitz.open(str(path))
         for pno, page in enumerate(doc):
             page_offsets.append(sum(len(p) + 2 for p in pages))
-            pages.append(page.get_text("text"))
+            pages.append(_page_text_column_aware(page))
             if images_dir is not None:
                 try:
                     for img in page.get_images(full=True):
