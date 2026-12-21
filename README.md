@@ -4,6 +4,7 @@ Agentic Science Playground 作品仓库。
 
 ## 作品
 
+- [challenge-ppt-710fbc72 · 学术 PPT 模板与格式适配](https://github.com/juzi-long/cuddly-octo-parakeet/tree/main/challenge-ppt-710fbc72)
 - [challenge-a0e888fa · 科研数据清洗与处理](https://github.com/juzi-long/cuddly-octo-parakeet/tree/main/submission)
 - [challenge-c0e1e220 · 统计分析与结果解读](https://github.com/juzi-long/cuddly-octo-parakeet/tree/main/challenge-c0e1e220)
 - [challenge-9562cc8d · 科研数据可视化](https://github.com/juzi-long/cuddly-octo-parakeet/tree/main/challenge-9562cc8d)
