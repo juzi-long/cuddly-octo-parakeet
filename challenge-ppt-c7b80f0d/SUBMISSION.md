@@ -59,3 +59,25 @@ python scripts/run_presentation.py --input ./examples/input --output ./examples/
 python scripts/smoke_test.py && python scripts/edge_test.py && python scripts/contract_test.py
 python scripts/validate_submission.py .
 ```
+
+
+## 本轮升级（相对首版，针对"完整性与严谨性"）
+
+1. **叙事骨架补齐**：新增「Prior work / 相关工作」页，主线更接近论文自身的论证结构；方法页可挂工作流图。
+2. **结果多页**：一篇论文有多个发现时，Results 拆到最多两页，避免单页信息过载、证据被压缩。
+3. **讲稿具体化**：每页备注给出与该页证据对应的讲解要点、需强调的关键数字/单位，以及一个"预判提问"，不再重复页面要点或写套话。
+4. **证据上页**：内容页带板块小标签（MOTIVATION/METHOD/RESULTS/…）与可见的 `Source:` 页脚（论文小节 + 页码），把溯源直接放上幻灯片，而不只在附件里。
+5. **模板保真**：有模板时填充其真实占位符、沿用尺寸与主题字体，并保留母版装饰（背景色条/装饰形状）——已用注入式母版装饰做了回环校验。
+
+## 可核验的本机对照（同输入、非平台分）
+
+`scripts/benchmark_compare.py` 在同一篇样例论文上比较"朴素段落切块基线"与"本 Skill"的结构性指标（可复跑）：
+
+| 指标 | 朴素基线 | 本 Skill |
+|---|---|---|
+| 内容页带来源定位 | 0 | 7/7（证据覆盖 1.00）|
+| 每页讲稿 | 0 | 9/9 |
+| 渲染预览 | 0 | 9 |
+| 可编辑 PPTX | 否 | 是 |
+
+这是本机结构性自测，**不是平台评分，也不冒充官方白板**。
