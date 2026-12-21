@@ -235,8 +235,32 @@ def _agenda_layout(slide: SlidePlan, idx: int, n: int) -> SlideLayout:
     return SlideLayout(role="agenda", bg=BG, boxes=boxes, notes=slide.notes, page_number=idx)
 
 
+_ROLE_KICKER = {
+    "question": "MOTIVATION", "related": "PRIOR WORK", "method": "METHOD",
+    "results": "RESULTS", "discussion": "DISCUSSION", "limitations": "LIMITATIONS",
+    "conclusion": "CONCLUSIONS",
+}
+
+
+def _source_footer(slide: SlidePlan) -> str:
+    locs = []
+    for ev in slide.evidence:
+        sec = ev.get("section")
+        pg = ev.get("page")
+        if sec and sec not in [x.split(" p.")[0] for x in locs]:
+            locs.append(f"{sec}" + (f" p.{pg}" if pg else ""))
+    if slide.figure_refs:
+        locs = list(dict.fromkeys(slide.figure_refs + locs))
+    return ("Source: " + "; ".join(locs)) if locs else ""
+
+
 def _content_layout(slide: SlidePlan, idx: int, n: int, media: dict[str, Any]) -> SlideLayout:
     boxes = _base_header(slide)
+    # Section kicker for orientation (small, above the title rule).
+    kicker = _ROLE_KICKER.get(slide.role, "")
+    if kicker:
+        boxes.append(Box("kicker", MARGIN_X, MARGIN_TOP - 0.02, 6.0, 0.3,
+                         text=kicker, font_pt=11, bold=True, color=ACCENT2))
     body_top = 1.95
     body_bottom = SLIDE_H - MARGIN_BOTTOM - FOOTER_H
     body_h = body_bottom - body_top
@@ -279,7 +303,7 @@ def _content_layout(slide: SlidePlan, idx: int, n: int, media: dict[str, Any]) -
     else:
         layouts_img = []
 
-    _add_footer(boxes, idx, n)
+    _add_footer(boxes, idx, n, source=_source_footer(slide))
     return SlideLayout(role=slide.role, bg=BG, boxes=boxes, images=layouts_img,
                        notes=slide.notes, page_number=idx)
 
@@ -308,9 +332,10 @@ def _add_footer(boxes: list[Box], idx: int, n: int, source: str = "") -> None:
 
 
 def _pick_image(slide: SlidePlan, media: dict[str, Any]) -> dict[str, Any] | None:
-    # Only place a figure on slides whose evidence is results-oriented; a method
-    # or discussion slide should not silently display a results figure.
-    if slide.role not in ("results",):
+    # Figures may appear where their evidence lives: results (main) and method
+    # (e.g. a workflow/pipeline figure). Other roles should not borrow a
+    # results figure just for decoration.
+    if slide.role not in ("results", "method"):
         return None
     """Return an image dict {path,label,caption} for this slide if one is
     available and relevant. media maps figure labels -> {path,...} and page
