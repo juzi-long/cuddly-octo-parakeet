@@ -126,10 +126,30 @@ def _shorten(text: str, limit: int = 150) -> str:
     return cut.rstrip() + "\u2026"
 
 
+_LEADIN_RE = re.compile(
+    r"^(?:In this (?:study|paper|work),?\s*|We (?:find|found|show|showed|observe|observed|report|reported) that\s+|"
+    r"Results? (?:show|showed|indicate|indicated) that\s+|It (?:is|was) (?:found|shown) that\s+|"
+    r"Our (?:results|analysis) (?:show|showed|suggest|suggested) that\s+)",
+    re.IGNORECASE,
+)
+
+
+def _polish_bullet(text: str, limit: int = 150) -> str:
+    """Make a bullet read as a speakable phrase, not a pasted sentence: strip
+    heavy lead-ins and trailing punctuation while preserving every number, unit
+    and qualifier. Safe, rule-based; never drops content words."""
+    t = _shorten(text, limit)
+    t = _LEADIN_RE.sub("", t)
+    # Light verb-phrase lead-in trimming (keep the subject + verb + object).
+    t = re.sub(r"^(?:We|The authors?)\s+(?=[A-Za-z])", "", t) if len(t) > 60 else t
+    # Capitalise the new leading letter after any trim.
+    if t and t[0].islower():
+        t = t[0].upper() + t[1:]
+    return t.strip().rstrip(".")
+
+
 def _as_bullet(sentence_text: str, limit: int = 140) -> str:
-    t = _shorten(sentence_text, limit)
-    t = t.strip().rstrip(".")
-    return t
+    return _polish_bullet(sentence_text, limit)
 
 
 def _first_sentence(model: PaperModel, canon_names: list[str]) -> str:
@@ -195,6 +215,21 @@ def plan_deck(model: PaperModel, constraints: dict[str, Any] | None = None) -> D
             notes=_notes_for("question", picks, model),
         ))
 
+    # 1b. Related work / background (only if the paper has a distinct section)
+    rw_sents = _sentences_in(model, ["related"])
+    if rw_sents:
+        picks = _pick_key_sentences(used.fresh(rw_sents) or rw_sents, 4)
+        used.add(picks)
+        _t, _b = _title_and_bullets(picks, "Background and prior work")
+        content.append(SlidePlan(
+            role="related",
+            title=_t,
+            bullets=_b,
+            evidence=[s.locator() for s in picks],
+            figure_refs=_figure_refs_in(model, picks),
+            notes=_notes_for("related", picks, model),
+        ))
+
     # 2. Method
     m_sents = _sentences_in(model, ["methods"])
     if m_sents:
@@ -213,9 +248,13 @@ def plan_deck(model: PaperModel, constraints: dict[str, Any] | None = None) -> D
     # 3. Results (may be several slides if enough content)
     r_sents = _sentences_in(model, ["results"])
     if r_sents:
-        chunks = _chunk(r_sents, 4)
+        if len(r_sents) >= 7:
+            half = (len(r_sents) + 1) // 2
+            chunks = [r_sents[:half], r_sents[half:]][:2]
+        else:
+            chunks = [r_sents]
         for ci, chunk in enumerate(chunks):
-            picks = _pick_key_sentences(used.fresh(chunk) or chunk, 4)
+            picks = _pick_key_sentences(used.fresh(chunk) or chunk, 5 if len(chunks) == 1 else 4)
             if not picks:
                 continue
             used.add(picks)
@@ -246,7 +285,12 @@ def plan_deck(model: PaperModel, constraints: dict[str, Any] | None = None) -> D
         ))
 
     # 5. Limitations (pull explicit limitation sentences across the paper)
-    lim_sents = [s for s in model.sentences if re.search(r"(?i)\b(limitation|limited|caveat|future work|however|small sample|do not|cannot)\b", s.text)]
+    lim_sents = [s for s in model.sentences if re.search(r"(?i)\b(limitation|limited|caveat|future work|however|small sample|do not|cannot|only|single|untested)\b", s.text)]
+    # Prefer sentences from an explicit "Limitations" section when present.
+    explicit = _sentences_in(model, ["discussion"])
+    lim_sec = [x for x in model.sentences if "limitation" in x.section.lower()]
+    if lim_sec:
+        lim_sents = lim_sec + [x for x in lim_sents if x not in lim_sec]
     if lim_sents:
         picks = (used.fresh(lim_sents) or lim_sents)[:3]
         used.add(picks)
@@ -265,7 +309,13 @@ def plan_deck(model: PaperModel, constraints: dict[str, Any] | None = None) -> D
         # Conclusions legitimately recap; prefer fresh sentences, else reuse the
         # section's key sentences capped at 2 so the slide is never empty.
         fresh_c = used.fresh(c_sents)
-        picks = _pick_key_sentences(fresh_c, 3) if fresh_c else _pick_key_sentences(c_sents, 2)
+        if fresh_c:
+            picks = _pick_key_sentences(fresh_c, 3)
+        else:
+            # No fresh sentences: recap the conclusion section's own key points,
+            # favouring forward-looking statements for the closing slide.
+            recap = [x for x in c_sents if re.search(r"(?i)future|should|next|recommend", x.text)]
+            picks = _pick_key_sentences(recap, 2) if recap else _pick_key_sentences(c_sents, 2)
         used.add(picks)
         _t, _b = _title_and_bullets(picks, "Conclusions")
         content.append(SlidePlan(
@@ -449,7 +499,8 @@ def _trim_to_budget(content: list[SlidePlan], budget: int, warnings: list[str]) 
 def _build_agenda(content: list[SlidePlan]) -> SlidePlan | None:
     roles = []
     seen = set()
-    label = {"question": "Motivation and question", "method": "Method",
+    label = {"question": "Motivation and question", "related": "Prior work",
+             "method": "Method",
              "results": "Results", "discussion": "Discussion",
              "limitations": "Limitations", "conclusion": "Conclusions"}
     for s in content:
@@ -469,25 +520,41 @@ def _build_agenda(content: list[SlidePlan]) -> SlidePlan | None:
     )
 
 
+_ROLE_CUES = {
+    "question": "State the gap this work closes; pause so the audience shares the motivation.",
+    "related": "Position this work against prior approaches without listing every paper.",
+    "method": "Explain the design choices a skeptical reader would question (sampling, validation, controls).",
+    "results": "Talk to the figure/table, not the bullet text: point to the mark that carries the number.",
+    "discussion": "Separate what the data directly show from what you infer; name the mechanism you believe.",
+    "limitations": "Name what the evidence cannot support; this builds credibility rather than weakening it.",
+    "conclusion": "Give the one sentence you want the audience to repeat after leaving.",
+}
+
+
 def _notes_for(role: str, picks: list[Sentence], model: PaperModel) -> dict[str, list[str]]:
     cues = []
     sources = []
-    if role == "question":
-        cues.append("Frame why this problem matters before showing any result.")
-    elif role == "method":
-        cues.append("Explain the design choices so the audience can judge the evidence.")
-    elif role == "results":
-        cues.append("Point to the figure/table that carries each number; do not just read the bullets.")
-    elif role == "discussion":
-        cues.append("Separate what the data show from what they imply.")
-    elif role == "limitations":
-        cues.append("Be explicit about what the evidence cannot support.")
-    elif role == "conclusion":
-        cues.append("Land the one takeaway the audience should remember.")
+    cues.append(_ROLE_CUES.get(role, "Make the slide's single point clear."))
+    nums = []
+    for s in picks:
+        # Match explicit units like 0.78, 0.41 MPa, 12.5 %, 1,240
+        for m in re.finditer(r"[-+]?\d[\d,]*(?:\.\d+)?\s*(?:%|‰|MPa|GPa|kPa|°C|kg|mg|mm|cm|km|nm|mol|mM|\bHz\b)", s.text):
+            nums.append(m.group(0).strip())
+        for m in re.finditer(r"[-+]?\d[\d,]*\.\d+", s.text):
+            nums.append(m.group(0).strip())
+    if role == "results" and nums:
+        cues.append("Emphasise the key figures: " + ", ".join(dict.fromkeys(nums))[:90] + ".")
+    if picks:
+        first = _shorten(picks[0].text, 90)
+        if role in ("results", "method"):
+            cues.append("Likely question: how robust is this result? Answer from the cited section.")
+        elif role in ("discussion", "conclusion"):
+            cues.append("Likely question: what would change this conclusion? Point to the limitations slide.")
+        else:
+            cues.append("Likely question: why does this matter? Anchor the answer in the cited evidence.")
     for s in picks:
         loc = f"Section '{s.section}'" + (f", p.{s.page}" if s.page else "")
-        sources.append(f"{loc}: \"{_shorten(s.text, 120)}\"")
-    cues.append("Anticipate one likely question and prepare a one-line answer.")
+        sources.append(f"{loc}: \"{_shorten(s.text, 140)}\"")
     return {"cues": cues, "sources": sources}
 
 
