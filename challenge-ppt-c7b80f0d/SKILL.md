@@ -50,13 +50,23 @@ fail honestly:
 2. **Extract** (`paper_extract.py`): parse the paper into sections with page
    anchors, sentences with locators, figures/tables with captions and page
    numbers, and inline numeric claims. PDF is read with PyMuPDF, falling back to
-   pypdf; vector figures are rendered to PNG so they still become real images.
+   pypdf; **two-column layouts are de-interleaved** (left column then right column,
+   keeping full-width titles/captions in vertical order) so section parsing stays
+   correct on real scientific papers; vector figures are rendered to PNG so they
+   still become real images.
 3. **Plan** (`outline_plan.py`): build a page-level storyboard —
-   cover → outline → question → method → results → discussion → limitations →
-   conclusion — one claim per slide, trimmed to the slide budget, with bullets
-   drawn from real sentences and de-duplicated across slides.
+   cover → outline → question → prior work → method → results → discussion →
+   limitations → conclusion — one claim per slide, trimmed to the slide budget,
+   with bullets drawn from real sentences and de-duplicated across slides. When a
+   paper reports several findings, results split across up to two slides so no page
+   is overloaded. Speaker notes are role-aware: each slide gets a specific cue, an
+   emphasis on its key figures/units, and an anticipated question grounded in the
+   cited evidence (notes never just repeat the bullets).
 4. **Layout** (`layout.py`): a single geometry spec (inches + pixels) drives both
-   the deck and the preview so the preview matches the real layout.
+   the deck and the preview so the preview matches the real layout. Each content
+   slide carries a small section kicker (MOTIVATION / METHOD / RESULTS / ...), a
+   title with an accent rule, and a visible `Source:` footer naming the paper
+   section and page — so provenance is on the slide, not only in a side file.
 5. **Build** (`build_pptx.py` / `pptx_stdlib.py`): write an editable PPTX. With a
    template, fill the template's real title/body/picture placeholders and keep its
    size and theme fonts; without one, use a clean 16:9 geometry build. If
