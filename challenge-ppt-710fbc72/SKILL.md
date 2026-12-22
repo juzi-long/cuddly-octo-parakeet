@@ -1,95 +1,79 @@
 ---
 name: academic-ppt-template-adaptation
-description: "Build an editable, evidence-traceable academic slide deck from a research paper (PDF or text) and an organizer-supplied .pptx template. Use when a case supplies /input/case.json plus task.md, a source paper (PDF/Markdown/text) and optionally a .pptx/.potx template, then run: python /skills/weekly-skill/scripts/run.py --input /input --output /app/output. Outputs deck.pptx (master/layout/placeholder inheritance preserved), result.json with case_id/status/main_result/slides/evidence_map/speaker_notes/checks, evidence_map.json, speaker_notes.json with per-slide cues and anticipated questions, REPORT.md, and previews/slide-NN.png. Handles missing template (auto-generates clean 16:9 layout), missing PDF (falls back to text), font floor and overflow checks, and honest partial status."
+description: "Build an editable, evidence-traceable academic slide deck from a research paper and an organizer-supplied .pptx template. Use when a case provides /input/case.json plus task.md, a source paper (PDF or Markdown/text) and optionally a .pptx/.potx template. Run: python /skills/weekly-skill/scripts/run.py --input /input --output /app/output. Outputs: deck.pptx (real template master/layout inheritance), result.json (case_id, status, main_result, slides, evidence_map, speaker_notes, checks), evidence_map.json, speaker_notes.json, REPORT.md, previews/slide-NN.png. Each slide has a claim-style title derived from real source sentences, bullets extracted verbatim from the paper, per-slide speaker notes (cue + key_evidence + anticipated_question), and verifiable Figure/Table/Section locators."
 ---
 
-# Academic PPT Template Adaptation Skill (v2)
+# Academic PPT Template Adaptation Skill
 
-## Fast path — do this first
+## Fast path — run this first
 
 ```bash
 python /skills/weekly-skill/scripts/run.py --input /input --output /app/output
 ```
 
-One command. It reads `/input/case.json` + `task.md` + paper (PDF or text) + optional `.pptx` template, then produces under `/app/output`:
-
-| File | Contents |
-|---|---|
-| `deck.pptx` | Editable deck — master/layout/placeholder chain intact |
-| `result.json` | `case_id` + all `output_contract` fields + status/main_result/slides/evidence_map/speaker_notes/checks |
-| `evidence_map.json` | Per-slide locators verified against source; uncited figures listed |
-| `speaker_notes.json` | Per-slide: cue, key_evidence, anticipated_question |
-| `REPORT.md` | Per-slide summary table, source coverage, warnings |
-| `previews/slide-NN.png` | Geometry-true renders (CJK fonts registered when available) |
-| `render_report.json` | PDF export facts (real PDF if LibreOffice present, else `pdf: null` + reason) |
+That one command reads `/input/case.json` + `task.md`, extracts the paper
+structure (sections / figures / sentences), builds a per-slide evidence-anchored
+plan, writes the editable deck inheriting the organizer template's
+masters/layouts/placeholders, renders previews, and assembles `result.json`.
 
 After running, verify:
-1. `result.json` → `status` is `"success"` or `"partial"` with `uncertainty` list
-2. `result.json` → `checks.ok` is `true`
-3. `evidence_map.json` → `coverage.unsupported_locators` is empty
-4. `speaker_notes.json` → every slide has non-empty `notes.cue`
-5. Open a preview PNG: title in title box, content visible
+1. `result.json` → `status` is `success` or the `uncertainty` list explains why not
+2. `result.json` → `contract.populated` — all declared fields are `true`
+3. `checks.ok` is `true` (no overflow / font-floor / off-slide errors)
+4. `evidence_map.coverage.unsupported_locators` is empty
+5. Open a preview PNG: title in its box, bullets non-empty on content pages
+6. `render_report.json` explains whether PDF was produced or not
 
 ---
 
-## What the pipeline does
+## What this Skill does
 
-```
-discover_inputs  →  paper_extract  →  outline_plan  →  build_deck  →  check+render  →  result.json
-```
+It performs a structure rewrite, not paragraph pasting. The pipeline is split
+into inspectable stages so each can fail honestly:
 
-1. **`discover_inputs`** — reads `case.json`, `task.md`, `output_contract`, finds the source paper (PDF, Markdown, or inline `source_text`), finds the template (`.pptx`/`.potx`).
-
-2. **`paper_extract.py`** — parses the paper into a `PaperModel`:  
-   - PDF: PyMuPDF (fallback pypdf) with two-column de-interleaving; extracts title, abstract, sections with page anchors, figure/table locators with captions, inline numeric claims.  
-   - Markdown/text: regex heading parser, sentence splitter (CJK-aware).  
-   - Output: `sections`, `figures`, `sentences`, `numbers`, `source_sha256`, `page_count`, `warnings`.
-
-3. **`outline_plan.py`** — builds a `DeckPlan` from the `PaperModel`:  
-   - Slide roles: cover → question → method → results (split if ≥3 figures) → discussion → limitations → conclusion.  
-   - Every `bullet` is drawn directly from a real sentence in the parsed paper; every `evidence` entry is a verifiable locator (Figure N / Table N / section title / page number).  
-   - Per-slide `speaker_notes`: `cue` (what to say), `key_evidence` (key numbers/figures), `anticipated_question`.  
-   - Trimmed to `slide_count` budget; roles without matching sections are skipped.
-
-4. **`build_deck.py`** — creates the editable PPTX:  
-   - Copies the organizer template (keeps masters/layouts/theme); removes sample slides.  
-   - Adds slides from real template layouts via `prs.slides.add_slide(layout)`.  
-   - Writes title into title/CENTER_TITLE placeholder (XML element-level, not object identity).  
-   - Body text goes into body placeholders (DATE/FOOTER/SLIDE_NUMBER excluded).  
-   - Figures placed uniformly scaled into picture/content placeholders.  
-   - If no template: auto-generates a clean 16:9 academic template via `make_template.py`.
-
-5. **Check + render** — `pptx_tools.py check` (overflow / font floor / off-slide), `pptx_tools.py render` (CJK-aware geometry PNG), `export_pdf.py` (LibreOffice PDF or honest `pdf: null`).
-
-6. **`result.json`** — all `output_contract` fields populated from real run data; `null` only when genuinely absent, never fabricated.
+1. **Discover inputs** — read `case.json`, `task.md`, `output_contract`; find
+   the primary paper source (PDF or text) and any `.pptx` template.
+2. **Extract** (`paper_extract.py`) — parse the paper into a `PaperModel`:
+   sections with page anchors, sentences (CJK-aware splitting), figures/tables
+   with captions and page numbers, inline numeric claims, sha256 / page_count /
+   warnings. PDF uses PyMuPDF; Markdown/text uses heading regex.
+3. **Plan** (`outline_plan.py`) — build a `DeckPlan`:
+   - Roles: cover → question → method → results → discussion → limitations →
+     conclusion (auto-detected from section titles; results auto-splits when ≥3
+     figures).
+   - Every bullet is drawn from a **real sentence** in the parsed paper, scored
+     by informativeness (numbers, figure refs, claim verbs), and
+     **deduplicated globally** across all slides — the same sentence never
+     appears on two pages.
+   - Slide title is a **claim sentence** (preferring a numeric bullet) rather
+     than a raw section header.
+   - Per-slide speaker notes: `cue` (what to say), `key_evidence` (figures /
+     numbers), `anticipated_question` — each slide's notes are unique.
+4. **Build** (`build_deck.py`) — create deck from the template: copy masters /
+   layouts / theme, add each slide via `prs.slides.add_slide(layout)`, write
+   title into title placeholder (XML-element-level, not object-identity), write
+   body into the largest non-title, non-metadata placeholder.
+5. **Check** (`pptx_tools.py`) — overflow, font floor (12 pt body / 20 pt
+   title), off-slide shapes, layout not in template → `status: partial` on
+   ERRORs.
+6. **Render** (`pptx_tools.py`) — per-slide PNG previews with CJK font
+   registration; `export_pdf.py` for real PDF when LibreOffice exists.
+7. **Assemble** `result.json` with every `output_contract` field populated,
+   honest status, provenance (sha256, versions), and change log.
 
 ---
 
-## Inputs / case.json fields
+## output_contract fields
 
-| field | meaning |
+| field | content |
 |---|---|
-| `template` / `template_pptx` | organizer template path (absolute or relative to `/input`) |
-| `source_text` / `paper_text` | inline paper text |
-| `source_pdf` / `pdf` | PDF path |
-| `slide_count` | required deck length (default 7) |
-| `audience` | `"academic"` / `"conference"` / `"committee"` |
-| `language` | `"en"` / `"zh"` (auto-detected if absent) |
-| `output_contract` | dict of fields that must appear in `result.json` |
-
----
-
-## output_contract fields (always populated)
-
-| field | type | description |
-|---|---|---|
-| `case_id` | string | from input |
-| `status` | `"success"` or `"partial"` | partial when errors found |
-| `main_result` | dict | `title`, `deck_path`, `slide_count`, `template_used` |
-| `slides` | list | per-slide ledger: layout, layout_resolution, title, filled, figure_placed |
-| `evidence_map` | dict | per-slide locators + coverage (uncited figures) |
-| `speaker_notes` | dict | per-slide: cue, key_evidence, anticipated_question |
-| `checks` | dict | `ok`, error list, render_rc |
+| `case_id` | from `case.json` |
+| `status` | `success` or `partial` |
+| `main_result` | `{title, deck_path, slide_count, template_used}` |
+| `slides` | per-slide ledger: layout, title, claim, bullets, evidence, filled, overflow |
+| `evidence_map` | per-slide locators + coverage (cited/uncited figures, unsupported numbers) |
+| `speaker_notes` | per-slide `{cue, key_evidence, anticipated_question}` |
+| `checks` | `{ok, render_rc, issues[]}` |
 
 ---
 
@@ -97,53 +81,62 @@ discover_inputs  →  paper_extract  →  outline_plan  →  build_deck  →  ch
 
 | situation | behavior |
 |---|---|
-| no template | auto-generates clean 16:9 template; recorded in `uncertainty` |
-| no source text/PDF | `status: partial`, `uncertainty: missing_source`; never invents content |
-| layout name not in template | normalized-type fallback; `layout_resolution` per slide |
-| no body placeholder | documented textbox fallback; `fallback_textbox: true` in ledger |
-| figure file missing | `figure_placed: false` in ledger; slide keeps text |
-| soffice absent | `render_report.json` explains no real PDF; PNG previews still produced |
-| text overflow | ERROR in checks; `status: partial`; solver should split/cut, not shrink below floor |
-| PyMuPDF absent | falls back to pypdf then plain text; `warnings` list records this |
+| no template | `status: partial`, `uncertainty: missing_template`; auto-generates clean 16:9 fallback, records it |
+| no source text/PDF | `status: partial`; falls back to task.md text |
+| layout for role missing | falls back by normalized type (TITLE/OBJ/SEC_HDR), records `layout_resolution` |
+| layout has no body placeholder | adds textbox at fixed rect, recorded as `fallback_textbox: true` |
+| overflow detected | ERROR in checks → `status: partial`; never shrinks font below floor |
+| soffice absent | previews still produced; `render_report.json` records `pdf: null` with reason |
+| PyMuPDF absent | falls back to pypdf, then plain-text regex; recorded in `warnings` |
+| script crash | `result.json` written with `status: error` + full traceback |
 
 ---
 
 ## Minimal example (illustrative — not an official case result)
 
 ```bash
-# input dir contains case.json, template.pptx, paper.pdf (or source_text in case.json)
-python scripts/run.py --input ./demo_input --output ./demo_output
+# generate a self-test template
+python /skills/weekly-skill/scripts/make_template.py /tmp/template.pptx
+
+# prepare input
+echo '{"case_id":"demo","template":"template.pptx","slide_count":6,
+ "source_text":"# ScaleGNN ...\n## Abstract\n...\n## Methods\n..."}' > /tmp/input/case.json
+cp /tmp/template.pptx /tmp/input/
+
+# run
+python /skills/weekly-skill/scripts/run.py --input /tmp/input --output /tmp/output
 ```
 
-Result (`result.json`, abridged — *example output*):
+Expected output (`result.json`, *illustrative*):
 ```json
-{
-  "case_id": "demo-002",
-  "status": "success",
-  "main_result": {"title": "ScaleGNN", "deck_path": "deck.pptx", "slide_count": 5},
-  "checks": {"ok": true},
-  "speaker_notes": {
-    "2": {"notes": {"cue": "...", "key_evidence": ["91.2%", "Figure 1"], "anticipated_question": "..."}}
-  }
-}
+{"case_id": "demo", "status": "success",
+ "main_result": {"title": "ScaleGNN...", "deck_path": "deck.pptx", "slide_count": 6},
+ "checks": {"ok": true},
+ "contract": {"populated": {"case_id": true, "status": true, ...}}}
 ```
 
 ---
 
-## Self-check after every run
+## Resources required
 
-1. `result.json` → `status` is `"success"` or `"partial"` (never `"error"` without explanation)
-2. `result.json` → `checks.ok` is `true`
-3. `evidence_map.json` → `coverage.unsupported_locators` is empty
-4. `speaker_notes.json` → all slide entries have `notes.cue` non-empty
-5. `REPORT.md` → opens and lists one line per slide
-6. At least one `previews/slide-NN.png` exists and is non-blank
+Python packages (all pre-installed in the evaluation environment):
+`python-pptx`, `pymupdf` (PyMuPDF), `matplotlib`, `Pillow`, `lxml`
+
+Optional for real PDF export: `libreoffice` / `soffice` on PATH.
+
+Scripts: `run.py` (entrypoint), `paper_extract.py`, `outline_plan.py`,
+`build_deck.py`, `pptx_tools.py`, `evidence_map.py`, `export_pdf.py`,
+`make_template.py`
+
+References: `references/plan_schema.md` — slide plan JSON schema
 
 ---
 
-## Limits
+## Skill version history
 
-- matplotlib previews approximate geometry (not PowerPoint-identical render); authoritative PDF requires LibreOffice.
-- Evidence verification is lexical: locators and numbers are checked against source text, not semantically validated — the pipeline never invents a claim.
-- Figure scaling is aspect-preserving centered fit; tall figures in wide placeholders are centered with margins, not cropped.
-- Overflow model is a CJK-aware width estimate; eyeball the preview PNGs for tight slides.
+- **v2.1** (current): global cross-slide sentence dedup; claim-style slide titles
+  derived from numeric sentences; cover subtitle writes into Subtitle placeholder;
+  Figure 2 / method figures now reliably referenced.
+- **v2.0**: added `paper_extract.py` + `outline_plan.py` + single `run.py` entrypoint;
+  real paper parsing (PDF/Markdown), per-slide speaker notes.
+- **v1.0**: pptx_tools + evidence_map infrastructure; template inheritance guarantee.
