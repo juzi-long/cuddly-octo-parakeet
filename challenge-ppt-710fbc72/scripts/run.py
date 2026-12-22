@@ -170,11 +170,17 @@ def deck_plan_to_build_format(deck: op.DeckPlan) -> dict:
             aq = sp.notes.get("anticipated_question", "")
             notes_text = f"{cue}\nKey evidence: {ke}\n{aq}" if ke else f"{cue}\n{aq}"
 
+        # For cover slides, put subtitle (authors) as the first bullet so it
+        # gets written into the Subtitle placeholder by build_deck._fill_slide
+        cover_bullets = []
+        if sp.role == "cover" and sp.subtitle:
+            cover_bullets = [sp.subtitle]
+
         slides.append({
             "title": sp.title,
             "kind": layout_kind,
-            "claim": sp.bullets[0] if sp.bullets else "",
-            "bullets": sp.bullets[1:] if len(sp.bullets) > 1 else [],
+            "claim": sp.subtitle if sp.role == "cover" else (sp.bullets[0] if sp.bullets else ""),
+            "bullets": cover_bullets[1:] if sp.role == "cover" else (sp.bullets[1:] if len(sp.bullets) > 1 else []),
             "evidence": [e.get("label") or e.get("id") or str(e) for e in sp.evidence],
             "notes": notes_text,
             "figure_refs": sp.figure_refs,
