@@ -53,6 +53,17 @@ python3 /skills/weekly-skill/scripts/pipeline.py qc --specs /app/work/figure_spe
 python3 /skills/weekly-skill/scripts/pipeline.py result --case /input/case.json --input-dir /input --work /app/work --out /app/output --status complete
 ```
 
+Shortcut: the same flow in one command (after writing `/app/work/figure_specs.json`):
+
+```bash
+python3 /skills/weekly-skill/scripts/pipeline.py all --case /input/case.json --input-dir /input \
+  --work /app/work --specs /app/work/figure_specs.json --out /app/output \
+  --status complete --task-summary "Response by group (synthetic example)." --compare
+```
+
+`--compare` additionally writes `/app/output/comparison/comparison_report.md` (EXAMPLE): the
+Skill path vs a naive default-matplotlib path on the same data and spec, per rule.
+
 ## Illustrative outputs (EXAMPLE, abbreviated)
 
 - `/app/output/figures/figure_fig1.png` — 300 dpi raster (EXAMPLE).
