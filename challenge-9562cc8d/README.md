@@ -8,7 +8,15 @@ The Agent reads the case, chooses what to plot, and writes one JSON spec file; t
 computes, renders, annotates, exports and verifies everything else:
 
 ```
-audit -> stats -> suggest -> spec -> render -> qc -> result
+audit -> stats -> suggest -> spec -> render -> qc -> [compare] -> result
+```
+
+One command (after the agent writes `figure_specs.json`):
+
+```bash
+python3 scripts/pipeline.py all --case /input/case.json --input-dir /input \
+  --work /app/work --specs /app/work/figure_specs.json --out /app/output \
+  --status complete --task-summary "..." --compare
 ```
 
 - `SKILL.md` — the skill: workflow, chart-selection rules, budgets, exception handling.
@@ -19,3 +27,4 @@ audit -> stats -> suggest -> spec -> render -> qc -> result
 - `SUBMISSION.md` — submission statement (好任务 / 好作品 / 好效果).
 
 Requirements: Python 3.10+, numpy, pandas, matplotlib (scipy optional). License: MIT.
+Version 1.1.0.
