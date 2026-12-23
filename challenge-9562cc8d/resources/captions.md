@@ -41,7 +41,7 @@ distinguishable under color-vision deficiency and grayscale printing).
 
 Source: `<file>` (rows used: n; rows dropped for missing values in plotted columns: k).
 
-Reproducibility: rendered by scientific-figure-pipeline 1.0.0 from figure_specs.json entry
+Reproducibility: rendered by scientific-figure-pipeline 1.1.0 from figure_specs.json entry
 <figure_id>; per-element values in figure_<id>.elements.json; original data snapshot under
 /app/work/snapshot/.
 ```
