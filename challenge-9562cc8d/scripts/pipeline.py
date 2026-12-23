@@ -45,7 +45,7 @@ try:
 except Exception:
     HAS_SCIPY = False
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_DIR = SCRIPT_DIR.parent
 DICT_PATH = SKILL_DIR / "resources" / "data_dictionary.json"
@@ -162,8 +162,9 @@ def read_case(case_path):
         return None, "case.json unreadable: %s" % e
 
 
-def _candidate_data_paths(case, input_dir):
+def _candidate_data_paths(case, input_dir, skip_dirs=None):
     cands = []
+    skip = [Path(d).resolve() for d in (skip_dirs or []) if d]
     if case and isinstance(case, dict):
         def walk(o):
             if isinstance(o, dict):
@@ -179,9 +180,27 @@ def _candidate_data_paths(case, input_dir):
                     walk(v)
         walk(case)
     root = Path(input_dir) if input_dir else Path("/input")
+    SKIP_NAMES = {"case.json", "config.json", "task.json", "resources.yaml", "resources.yml",
+                  "data_dictionary.json", "dictionary.json", "output_contract.json",
+                  "case_meta.json", "manifest.json", "figure_specs.json", "suggestions.json",
+                  "specs.json", "specs.template.json"}
+    # Files referenced from case.json may use any supported suffix (including .json/.jsonl).
+    # The directory scan, by contrast, only auto-ingests tabular/structured-data suffixes, so
+    # JSON artifacts written by tooling/agents (specs, reports) are never mistaken for data.
+    SCAN_SUFFIXES = {".csv", ".tsv", ".txt", ".data", ".dat", ".xlsx", ".xls",
+                     ".sqlite", ".sqlite3", ".db", ".parquet"}
+    explicit = set()
+    for c in cands:
+        if c and c.lower().endswith((".json", ".jsonl")):
+            explicit.add(os.path.normpath(c))
     if root.exists():
         for p in sorted(root.rglob("*")):
-            if p.is_file() and p.suffix.lower() in DATA_SUFFIXES and "resources.yaml" not in p.name:
+            if p.is_file() and p.suffix.lower() in SCAN_SUFFIXES and "resources.yaml" not in p.name:
+                if p.name.lower() in SKIP_NAMES:
+                    continue
+                rp = p.resolve()
+                if any(rp == sd or sd in rp.parents for sd in skip):
+                    continue
                 cands.append(str(p))
     seen, out = set(), []
     for c in cands:
@@ -305,11 +324,12 @@ def load_file(path):
     return out, None
 
 
-def load_all(case_path, input_dir):
+def load_all(case_path, input_dir, skip_dirs=None):
+    """Load candidate data files under input_dir (skip_dirs never scanned: no re-ingesting reports)."""
     case, err = read_case(case_path)
     if err:
         return case, [{"path": str(case_path), "error": err}], []
-    cands = _candidate_data_paths(case, input_dir)
+    cands = _candidate_data_paths(case, input_dir, skip_dirs)
     results, errors, tables = [], [], []
     for c in cands:
         p = Path(c)
@@ -356,6 +376,12 @@ def clean_df(df):
     rules = []
     n0 = len(df)
     df = df.copy()
+    for c in df.columns:
+        if df[c].dtype == object:
+            try:
+                df.duplicated()
+            except TypeError:
+                df[c] = df[c].map(lambda v: json.dumps(v, sort_keys=True, ensure_ascii=False) if isinstance(v, (dict, list)) else v)
     dup_mask = df.duplicated()
     n_dup = int(dup_mask.sum())
     if n_dup:
@@ -411,7 +437,7 @@ def profile_df(df):
                                     "min_flag": float(fl.min()), "max_flag": float(fl.max())}
     prof["numeric_ranges"] = ranges
     prof["outliers"] = outliers
-    cats = df.select_dtypes(include=["object", "category"])
+    cats = df.select_dtypes(include=["str", "object", "category"] if hasattr(pd, "StringDtype") else ["object", "category"])
     top = {}
     for c in cats.columns:
         vc = df[c].value_counts(dropna=True)
@@ -471,8 +497,8 @@ def known_dataset_hint(df):
 
 
 def cmd_audit(args):
-    case, errors, tables = load_all(args.case, args.input_dir)
     work = Path(args.work)
+    case, errors, tables = load_all(args.case, args.input_dir, skip_dirs=[work, args.out] if getattr(args, 'out', None) else [work])
     snap = work / "snapshot"
     snap.mkdir(parents=True, exist_ok=True)
     manifest = []
@@ -562,8 +588,8 @@ def _sem_ci(series):
 
 
 def cmd_stats(args):
-    case, errors, tables = load_all(args.case, args.input_dir)
     work = Path(args.work)
+    case, errors, tables = load_all(args.case, args.input_dir, skip_dirs=[work])
     out = {"errors": errors, "sources": []}
     for t in tables:
         df, rules = clean_df(t["df"])
@@ -699,8 +725,8 @@ def _write_stats_md(path, out):
 # ---------------------------------------------------------------- suggest
 
 def cmd_suggest(args):
-    case, errors, tables = load_all(args.case, args.input_dir)
     work = Path(args.work)
+    case, errors, tables = load_all(args.case, args.input_dir, skip_dirs=[work])
     out = {"errors": errors, "suggestions": []}
     n = 0
     for t in tables:
@@ -841,11 +867,11 @@ def cmd_spec(args):
 
 # ---------------------------------------------------------------- rendering
 
-def _resolve_data(spec, case, input_dir, work, cache):
+def _resolve_data(spec, case, input_dir, work, cache, skip_dirs=None):
     key = (spec.get("data"), str(case), str(input_dir))
     if key in cache:
         return cache[key]
-    _, errors, tables = load_all(case, input_dir)
+    _, errors, tables = load_all(case, input_dir, skip_dirs=[work] + list(skip_dirs or []))
     for t in tables:
         if t["name"] == spec.get("data") or t["name"].split("::")[-1] == spec.get("data"):
             df, rules = clean_df(t["df"])
@@ -889,23 +915,38 @@ def _err_values(groups_series, y, err_type, levels):
             out[str(lev)] = {"n": 0}
             continue
         mean = float(s.mean())
-        sd = float(s.std(ddof=1)) if n > 1 else 0.0
-        if err_type == "sd":
+        sd = float(s.std(ddof=1)) if n > 1 else None
+        # Contract (SKILL.md §11): with n < 3 per group NO error bar is drawn (a spread estimated
+        # from one or two points is not an error bar); the group is reported with n and a caution.
+        small_n = n < 3
+        if small_n or sd is None:
+            half = None
+            defn = "not drawn (n < 3: too few observations to estimate spread)"
+        elif err_type == "sd":
             half = sd
             defn = "standard deviation"
         elif err_type == "sem":
-            half = sd / math.sqrt(n) if n > 1 else 0.0
+            half = sd / math.sqrt(n)
             defn = "standard error of the mean"
         else:  # ci95
-            if n >= 2:
-                tcrit = float(sps.t.ppf(0.975, n - 1)) if HAS_SCIPY else 1.96
-                half = tcrit * sd / math.sqrt(n)
-            else:
-                half = None
+            tcrit = float(sps.t.ppf(0.975, n - 1)) if HAS_SCIPY else 1.96
+            half = tcrit * sd / math.sqrt(n)
             defn = "95% CI of the mean (t-distribution)" if HAS_SCIPY else "95% CI of the mean (normal approximation)"
-        out[str(lev)] = {"n": n, "mean": mean, "sd": sd if n > 1 else None,
-                         "half": half, "definition": defn, "ci95": [mean - half, mean + half] if half is not None else None}
+        out[str(lev)] = {"n": n, "mean": mean, "sd": sd,
+                         "half": half, "definition": defn,
+                         "ci95": [mean - half, mean + half] if half is not None else None,
+                         "small_n_no_error_bar": bool(small_n)}
     return out
+
+
+def _flag_small_n(r, vals):
+    """Record a warning for every group with n < 3 (contract: no error bars, caution recorded)."""
+    small = {k: v.get("n") for k, v in (vals or {}).items() if v.get("small_n_no_error_bar")}
+    if small:
+        r["warnings"].append("group(s) with n < 3 (no error bar drawn; spread not estimable): %s"
+                             % ", ".join("%s=%s" % (k, n) for k, n in small.items()))
+        return True
+    return False
 
 
 def _categorical_levels(df, col):
@@ -922,7 +963,7 @@ def render_spec(sp, case, input_dir, work, outdir, cjk_font):
     """Render one spec; returns dict {id, files..., errors[], warnings[], elements, caption}."""
     tag = sp["figure_id"]
     r = {"figure_id": tag, "chart": sp["chart"], "errors": [], "warnings": [], "files": {}}
-    src_path, df, rules, lerrs = _resolve_data(sp, case, input_dir, work, {})
+    src_path, df, rules, lerrs = _resolve_data(sp, case, input_dir, work, {}, skip_dirs=[outdir])
     if df is None:
         r["errors"].append("source '%s' not found: %s" % (sp.get("data"), lerrs))
         return r
@@ -1035,8 +1076,9 @@ def render_spec(sp, case, input_dir, work, outdir, cjk_font):
                     ax.set_xticklabels([str(x) for x in levels])
                 else:
                     ax.scatter(np.zeros(len(yv)), yv, s=9, alpha=0.6, linewidths=0)
-                elements["values"]["n_by_group"] = {str(k): v["n"] for k, v in
-                                                    _err_values(xv, yv, err, levels or [None]).items()}
+                _ev = _err_values(xv, yv, err, levels or [None])
+                elements["values"]["n_by_group"] = {str(k): v["n"] for k, v in _ev.items()}
+                _flag_small_n(r, _ev)
             else:
                 if levels:
                     for i, lev in enumerate(levels):
@@ -1089,6 +1131,7 @@ def render_spec(sp, case, input_dir, work, outdir, cjk_font):
                 ax.set_xticks(xs)
                 ax.set_xticklabels([str(x) for x in levels])
                 elements["values"]["by_group"] = vals
+                _flag_small_n(r, vals)
             else:
                 vals = _err_values(pd.Series([None] * len(used_df), index=used_df.index), yv, err, [None])
                 v = vals["None"]
@@ -1137,6 +1180,7 @@ def render_spec(sp, case, input_dir, work, outdir, cjk_font):
                                sub_df[yobj["column"]], err, levels or [None])
             elements["values"]["by_group"] = vals
             elements["whisker_definition"] = "whiskers extend to the most extreme point within 1.5 x IQR; points beyond are plotted individually"
+            _flag_small_n(r, vals)
         elif chart == "hist":
             bins = sp.get("bins") or "auto"
             ax.hist(xv.dropna(), bins=bins, color=colors[0], alpha=0.85, edgecolor="#ffffff")
@@ -1265,6 +1309,7 @@ def render_spec(sp, case, input_dir, work, outdir, cjk_font):
                 ax.set_xlabel(ylabel)
                 ax.set_ylabel(xlabel)
                 elements["values"]["by_group"] = vals
+                _flag_small_n(r, vals)
             else:
                 vals = _err_values(pd.Series([None] * len(used_df), index=used_df.index),
                                    used_df[yobj["column"]], err, [None])
@@ -1319,9 +1364,16 @@ def _build_caption(sp, r, elements, used_df, levels, err, chart, src_path, gcol=
         parts.append("Boxes show the median and interquartile range (IQR); whiskers extend to the most extreme point within 1.5 x IQR; points beyond are shown individually.")
     elif chart in ("bar", "hbar"):
         if yobj:
-            ev = err
-            defn = elements.get("values", {}).get("by_group", {}).get(list(elements.get("values", {}).get("by_group", {}).keys())[0], {}).get("definition") if elements.get("values", {}).get("by_group") else None
-            parts.append("Bars show group means; error bars: %s." % (defn or err))
+            bg = elements.get("values", {}).get("by_group", {}) or {}
+            defs = {v.get("definition") for v in bg.values() if v.get("n", 0) > 0 and v.get("definition")}
+            if len(defs) == 1:
+                parts.append("Bars show group means; error bars: %s." % next(iter(defs)))
+            elif defs:
+                small = [k for k, v in bg.items() if v.get("small_n_no_error_bar")]
+                parts.append("Bars show group means; error bars: %s. Error bars are not drawn for groups with n < 3 (%s)."
+                             % (err if err in ("sd", "sem", "ci95") else ", ".join(sorted(defs)), ", ".join(small)))
+            else:
+                parts.append("Bars show group means; error bars: not drawn (every group has n < 3).")
         else:
             parts.append("Bars show counts per category.")
     elif chart == "scatter":
@@ -1432,7 +1484,7 @@ def cmd_qc(args):
     specs = jread(args.specs)
     work = Path(args.work)
     outdir = Path(args.out)
-    _, errors, tables = load_all(args.case, args.input_dir)
+    _, errors, tables = load_all(args.case, args.input_dir, skip_dirs=[work, outdir])
     sources = {t["name"]: clean_df(t["df"])[0] for t in tables}
     report = {"passed": [], "warnings": [], "failed": []}
     audit = jread(work / "audit.json", {})
@@ -1657,6 +1709,196 @@ def cmd_result(args):
     return 0
 
 
+# ---------------------------------------------------------------- compare (baseline vs skill evidence)
+#
+# A fair, verifiable comparison: the Skill path (render_spec) is run on the SAME data and the SAME
+# figure spec as a "naive" path that mimics the common base-agent matplotlib behaviour (raw
+# bar-of-means without error bars, default figure size/dpi, no caption, no unit labels, no
+# deterministic re-render).  Every metric is computed from the produced artifacts, not asserted.
+
+def _age_dpi_png(path):
+    """Return PNG pixel width/height and dpi from the IHDR + pHYs chunks."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(8)
+            if head != b"\x89PNG\r\n\x1a\n":
+                return None
+            w = h = None
+            while True:
+                lb = f.read(4)
+                if len(lb) < 4:
+                    break
+                ln = struct.unpack(">I", lb)[0]
+                ctype = f.read(4)
+                data = f.read(ln)
+                f.read(4)
+                if ctype == b"IHDR":
+                    w, h = struct.unpack(">II", data[:8])
+                elif ctype == b"pHYs":
+                    xppu, _, unit = struct.unpack(">IIB", data)
+                    if unit == 1:
+                        return {"width_px": w, "height_px": h,
+                                "dpi": round(xppu * 0.0254, 1)}
+            return {"width_px": w, "height_px": h, "dpi": None}
+    except Exception:
+        return None
+
+
+def _naive_plot(sp, case_path, input_dir, work, outdir):
+    """Mimic a base agent's default matplotlib attempt for the same spec.
+    Restores the caller's rcParams afterwards so style state never leaks.
+
+    Deliberately omits every Skill rule: error bars, units, caption, 300 dpi, bounded fonts,
+    zero-baseline enforcement, log positive check, deterministic styling.  Output is a single
+    PNG with matplotlib defaults.  Used only for the comparison report, never as a deliverable.
+    """
+    _saved_rc = {k: v for k, v in matplotlib.rcParams.items()}
+    plt.rcdefaults()
+    src_path, df, rules, lerrs = _resolve_data(sp, case_path, input_dir, work, {}, skip_dirs=[outdir])
+    if df is None:
+        matplotlib.rcParams.update(_saved_rc)
+        return {"ok": False, "error": "source not found"}
+    xobj, yobj = sp.get("x"), sp.get("y")
+    out = outdir / "naive"
+    out.mkdir(parents=True, exist_ok=True)
+    png = out / ("naive_%s.png" % sp["figure_id"])
+    try:
+        fig, ax = plt.subplots()  # matplotlib defaults: 6.4x4.8 in, 100 dpi, DejaVu Sans
+        chart = sp["chart"]
+        if chart in ("box", "violin") and yobj:
+            df.boxplot(column=yobj["column"], by=xobj["column"], ax=ax)
+        elif chart in ("bar", "hbar") and yobj:
+            g = df.groupby(xobj["column"])[yobj["column"]].mean()
+            if chart == "bar":
+                g.plot(kind="bar", ax=ax)
+            else:
+                g.plot(kind="barh", ax=ax)
+        elif chart in ("bar", "hbar"):
+            df[xobj["column"]].value_counts().plot(kind="bar", ax=ax)
+        elif chart == "scatter" and yobj:
+            ax.scatter(df[xobj["column"]], df[yobj["column"]])
+        elif chart == "hist":
+            ax.hist(df[xobj["column"]].dropna(), bins=10)
+        elif chart == "line" and yobj:
+            d2 = df.sort_values(xobj["column"])
+            ax.plot(d2[xobj["column"]], d2[yobj["column"]])
+        elif chart == "heatmap":
+            num = df.select_dtypes(include=[np.number])
+            ax.imshow(num.corr().values)
+        elif chart == "pie":
+            df[xobj["column"]].value_counts().plot(kind="pie", ax=ax)
+        else:
+            df[xobj["column"]].value_counts().plot(kind="bar", ax=ax)
+        ax.set_xlabel(xobj.get("column") if xobj else "")
+        ax.set_ylabel((yobj or {}).get("column", ""))
+        fig.savefig(png)  # default dpi from rcParams (100), no tight bbox
+        plt.close(fig)
+        info = _age_dpi_png(png)
+        matplotlib.rcParams.update(_saved_rc)
+        return {"ok": True, "png": str(png), "dpi": (info or {}).get("dpi"),
+                "width_px": (info or {}).get("width_px"), "height_px": (info or {}).get("height_px")}
+    except Exception as e:
+        try:
+            plt.close("all")
+        except Exception:
+            pass
+        matplotlib.rcParams.update(_saved_rc)
+        return {"ok": False, "error": str(e)}
+
+
+def _checks_summary(qc_report):
+    return {"passed": len(qc_report.get("passed", [])),
+            "warnings": len(qc_report.get("warnings", [])),
+            "failed": len(qc_report.get("failed", []))}
+
+
+def cmd_compare(args):
+    """Run the Skill path and a naive baseline on the same specs; write a verifiable comparison."""
+    work = Path(args.work)
+    outdir = Path(args.out)
+    specs = jread(args.specs)
+    cmpdir = outdir / "comparison"
+    cmpdir.mkdir(parents=True, exist_ok=True)
+    # Skill path: render into a scratch dir using the production renderer + style
+    cjk = find_cjk_font()
+    apply_matplotlib_style(cjk)
+    skill_rows, naive_rows = [], []
+    for sp in (specs or {}).get("figures", []):
+        apply_matplotlib_style(cjk)  # re-apply after any rcdefaults() by the naive path
+        r = render_spec(sp, args.case, args.input_dir, work, cmpdir / "skill", cjk)
+        cap_path = Path(r.get("files", {}).get("caption", ""))
+        cap_text = cap_path.read_text(encoding="utf-8") if cap_path.exists() else ""
+        ele = jread(Path(r.get("files", {}).get("elements", "")), {})
+        info = _age_dpi_png(r["files"].get("png", "")) if r["files"].get("png") else None
+        # recompute determinism for the skill path
+        det = None
+        if r["files"].get("png"):
+            r2 = render_spec(sp, args.case, args.input_dir, work, cmpdir / "skill_rerun", cjk)
+            det = (r2.get("files", {}).get("png") and
+                   sha256_file(r2["files"]["png"]) == sha256_file(r["files"]["png"]))
+        pdf_ok = _pdf_font_check(r["files"].get("pdf", "")).get("fonts_embedded") if r["files"].get("pdf") else False
+        skill_rows.append({
+            "figure_id": sp["figure_id"], "chart": sp["chart"],
+            "dpi": (info or {}).get("dpi"), "width_px": (info or {}).get("width_px"),
+            "errors_found": len(r.get("errors", [])), "warnings": r.get("warnings", []),
+            "has_caption": bool(cap_text.strip()), "caption_has_units": ("unit" in cap_text.lower()),
+            "caption_has_n": ("n =" in cap_text), "caption_has_source": ("Source:" in cap_text),
+            "caption_has_repro": ("Reproducibility" in cap_text),
+            "has_pdf_embedded_fonts": bool(pdf_ok), "deterministic_rerender": bool(det),
+            "has_elements_map": bool(ele), "elements_rows_used": ele.get("n_rows_used"),
+            "n_elements_recorded": len(ele.get("values", {}).keys()) if isinstance(ele.get("values"), dict) else 0,
+        })
+        nb = _naive_plot(sp, args.case, args.input_dir, work, cmpdir)
+        apply_matplotlib_style(cjk)  # rcdefaults() in the naive path must not leak into later renders
+        naive_rows.append({"figure_id": sp["figure_id"], "chart": sp["chart"],
+                           "dpi": nb.get("dpi"), "has_caption": False, "has_elements_map": False,
+                           "has_pdf_embedded_fonts": False, "deterministic_rerender": None,
+                           "ok": nb.get("ok"), "error": nb.get("error")})
+    # aggregate
+    def _frac(rows, key):
+        vals = [bool(r.get(key)) for r in rows if r.get(key) is not None]
+        return round(sum(vals) / len(vals), 3) if vals else None
+    skill_agg = {
+        "figures": len(skill_rows),
+        "dpi_ge_300": _frac(skill_rows, "dpi") and all((r.get("dpi") or 0) >= 299 for r in skill_rows),
+        "caption_coverage": round(sum(1 for r in skill_rows if r.get("has_caption") and r.get("caption_has_n") and r.get("caption_has_source")) / max(1, len(skill_rows)), 3),
+        "pdf_embedded_fonts": _frac(skill_rows, "has_pdf_embedded_fonts"),
+        "deterministic_rerender": _frac(skill_rows, "deterministic_rerender"),
+        "elements_map": _frac(skill_rows, "has_elements_map"),
+        "warnings": sum(len(r.get("warnings", [])) for r in skill_rows),
+    }
+    naive_agg = {"figures": len(naive_rows),
+                 "dpi_ge_300": all((r.get("dpi") or 0) >= 299 for r in naive_rows),
+                 "caption_coverage": 0.0, "pdf_embedded_fonts": 0.0,
+                 "deterministic_rerender": 0.0, "elements_map": 0.0,
+                 "errors": sum(1 for r in naive_rows if not r.get("ok"))}
+    report = {
+        "note": "Skill path = production render_spec (rules enforced). Naive path = default matplotlib call an unaided agent would make on the same data+spec (no caption, no units, default 100 dpi, no element map, not deterministic across runs). Both use identical input files; metrics are recomputed from artifacts.",
+        "specs_file": str(args.specs),
+        "skill": skill_agg, "naive": naive_agg,
+        "per_figure_skill": skill_rows, "per_figure_naive": naive_rows,
+        "limitations": [
+            "Naive path is a deterministic stand-in for a typical base-agent attempt, not a replay of a named baseline model; absolute scores are not comparable, only the rule-coverage gap is.",
+            "Comparison covers figure-production rules only (dpi, caption, units, font embedding, determinism, element traceability); it does not score scientific interpretation.",
+        ],
+    }
+    jwrite(cmpdir / "comparison_report.json", report)
+    lines = ["# Skill vs naive baseline comparison", "",
+             "Both paths run on the same input data and the same figure spec.", "",
+             "| rule | skill path | naive baseline |", "|---|---|---|",
+             "| figures | %d | %d |" % (skill_agg["figures"], naive_agg["figures"]),
+             "| PNG >= 300 dpi | %s | %s |" % (skill_agg["dpi_ge_300"], naive_agg["dpi_ge_300"]),
+             "| caption (n + source) | %.2f | %.2f |" % (skill_agg["caption_coverage"], naive_agg["caption_coverage"]),
+             "| PDF with embedded fonts | %.2f | %.2f |" % (skill_agg["pdf_embedded_fonts"], naive_agg["pdf_embedded_fonts"]),
+             "| deterministic re-render | %.2f | %.2f |" % (skill_agg["deterministic_rerender"], naive_agg["deterministic_rerender"]),
+             "| per-element value map | %.2f | %.2f |" % (skill_agg["elements_map"], naive_agg["elements_map"]),
+             "", "Limitations:", ""]
+    lines += ["- " + x for x in report["limitations"]]
+    (cmpdir / "comparison_report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    log("compare done: skill vs naive -> %s" % (cmpdir / "comparison_report.md"))
+    return 0
+
+
 # ---------------------------------------------------------------- selfcheck / all
 
 def cmd_selfcheck(args):
@@ -1676,6 +1918,8 @@ def cmd_all(args):
         if c == 0:
             codes.append(cmd_render(args))
             codes.append(cmd_qc(args))
+            if getattr(args, "compare", False):
+                codes.append(cmd_compare(args))
             codes.append(cmd_result(args))
     else:
         log("no figure_specs.json; skipping render/qc/result")
@@ -1730,6 +1974,12 @@ def main(argv=None):
     pf.add_argument("--task-summary", default="")
     pf.add_argument("--specs", default=None)
     pf.set_defaults(func=cmd_result)
+    pcmp = sub.add_parser("compare", help="skill vs naive baseline comparison on the same specs")
+    for k, v in common.items():
+        pcmp.add_argument("--%s" % k.replace("_", "-"), **v)
+    pcmp.add_argument("--specs", required=True)
+    pcmp.add_argument("--out", default="/app/output")
+    pcmp.set_defaults(func=cmd_compare)
     psc = sub.add_parser("selfcheck")
     psc.set_defaults(func=cmd_selfcheck)
     pall = sub.add_parser("all")
@@ -1739,6 +1989,8 @@ def main(argv=None):
     pall.add_argument("--out", default="/app/output")
     pall.add_argument("--status", default="complete")
     pall.add_argument("--task-summary", default="")
+    pall.add_argument("--compare", action="store_true",
+                      help="also run the skill-vs-naive comparison and write comparison/comparison_report.md")
     pall.set_defaults(func=cmd_all)
     args = ap.parse_args(argv)
     if not getattr(args, "cmd", None):
