@@ -6,7 +6,8 @@ description: >-
   chart types, or exporting verifiable figures. Enforces chart-selection rules, visual
   encoding standards, captions with units and error-bar definitions, colorblind-safe palettes,
   300 dpi PNG plus font-embedded PDF export, automated quality checks and a reproducibility
-  record from raw data to final figure.
+  record from raw data to final figure. Includes a single-command pipeline (all) and an
+  optional skill-vs-naive comparison (compare) for verifiable gain evidence.
 ---
 
 # scientific-figure-pipeline
@@ -45,12 +46,21 @@ pipeline computes, renders, annotates, exports and verifies everything else.
 ## 3. Pipeline overview
 
 ```
-audit  ->  stats  ->  suggest  ->  spec  ->  render  ->  qc  ->  result
+audit  ->  stats  ->  suggest  ->  spec  ->  render  ->  qc  ->  compare (optional)  ->  result
 ```
 
 `scripts/pipeline.py` implements every step. Each subcommand is idempotent, writes JSON plus
 human-readable Markdown reports, and never mutates raw input files (a snapshot copy is kept
 in `/app/work/snapshot/`).
+
+One-command path (runs audit, stats, suggest, and — when a spec file exists — spec check,
+render, qc, and result; add `--compare` for the baseline comparison):
+
+```bash
+python3 "$SKILL_DIR/scripts/pipeline.py" all --case /input/case.json --input-dir /input \
+  --work /app/work --specs /app/work/figure_specs.json --out /app/output \
+  --status complete --task-summary "one-paragraph summary" --compare
+```
 
 ## 4. Step-by-step instructions
 
@@ -136,6 +146,19 @@ bar without zero baseline, figure values inconsistent with the source data) must
 by editing the specs and re-rendering, at most 2 iterations (§10). Warnings (e.g. missing
 CJK font, outlier count) are recorded and do not require re-rendering.
 
+### Step 6b — Optional: verifiable baseline comparison (`compare`)
+```bash
+python3 "$SKILL_DIR/scripts/pipeline.py" compare --specs /app/work/figure_specs.json \
+  --case /input/case.json --input-dir /input --work /app/work --out /app/output
+```
+Runs the Skill path and a naive default-matplotlib path on the **same data and the same
+specs**, then writes `comparison/comparison_report.{json,md}`: per-rule coverage (>=300 dpi,
+caption with n+source, embedded-font PDF, deterministic re-render, per-element value map)
+for both paths, computed from the produced files. The naive path is a deterministic stand-in
+for a typical unaided-agent attempt (no caption, 100 dpi, no element map, not deterministic),
+not a replay of a named model; the report states this limitation. Run it only when the
+budget allows; it changes no deliverable.
+
 ### Step 7 — Assemble result.json
 ```bash
 python3 "$SKILL_DIR/scripts/pipeline.py" result --case /input/case.json --input-dir /input \
@@ -209,8 +232,9 @@ and deterministic re-rendering (SHA-256 equality).
 
 ## 10. Budget discipline (64 requests / 900 s)
 
-- Run each pipeline subcommand exactly once; do not re-run `audit`/`stats`/`suggest`
-  unless the inputs changed.
+- Prefer the single `all` call (it runs every step once); use the subcommands individually
+  only when iterating on a spec. Do not re-run `audit`/`stats`/`suggest` unless the inputs
+  changed. `compare` is optional and costs extra renders (one per figure + one naive).
 - Fix figure problems by editing `/app/work/figure_specs.json`, never by editing the
   pipeline script.
 - Allow at most 2 render+fix iterations in total; then record remaining issues in
@@ -233,6 +257,9 @@ and deterministic re-rendering (SHA-256 equality).
 | Chinese column names | Preserved. If a CJK font is unavailable, labels fall back to ASCII column aliases and the substitution is recorded in the caption and elements map; captions remain full text. |
 | scipy missing | Parametric CIs fall back to the normal approximation (recorded); Shapiro-Wilk and pairwise tests are skipped and recorded. |
 | Export failure (disk/permission) | Captured, reported in anomalies; retry once with a different output path under /app/output. |
+| Report/spec JSON sitting next to the data files | The directory scan only auto-ingests tabular/structured suffixes (.csv/.tsv/.xlsx/.sqlite/.parquet...); .json/.jsonl are ingested only when named in case.json, so specs and reports are never mistaken for data. |
+| Group with n < 3 | No error bar is drawn (`half: null`, `small_n_no_error_bar: true`); the caption says so and a warning is recorded. |
+| Object-valued cells in a text column | Serialized to canonical strings before duplicate detection so pandas never raises unhashable-type errors. |
 
 ## 12. Default result.json schema
 
@@ -263,3 +290,12 @@ source is set to `null` and the reason is recorded in `anomalies`.
 
 A complete synthetic two-group example (input -> commands -> spec -> outputs), with the
 output clearly marked as an illustrative example: `examples/minimal_example.md`.
+
+## 14. Version
+
+- **1.1.0** (current): `all --compare` single-command path; `compare` subcommand (skill vs
+  naive baseline on identical data+specs, report with limitations); n < 3 groups draw no
+  error bars (matches §11); work/output directories are excluded from the data scan and
+  tool-generated JSON is never auto-ingested as data; robust to pandas 3 string dtypes and
+  object-valued cells; CJK labels verified end-to-end (SimHei).
+- 1.0.0: first complete pipeline (audit, stats, suggest, spec, render, qc, result).
