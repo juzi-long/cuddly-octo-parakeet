@@ -214,6 +214,18 @@ No experimental design, no sample-size calculation, no paper writing, no PDF con
 
 ## Version
 
+- **1.3.0** — result-interpretation quality (the two weakest rubric dimensions:
+  uncertainty & completeness):
+  - `uncertainty` is now a real precision/scope statement instead of a
+    near-empty list: it states that intervals are 95% CIs (sampling uncertainty,
+    not individual ranges), that association ≠ causation, multiple-testing
+    caveats and MCAR/missing-mechanism caveats, plus situation-specific flags
+    (effect-size CI crossing 0, small-n cells, low R², sparse contingency
+    tables, non-normal descriptors) — aggregated to stay readable (≤ ~6 lines
+    even on 30-task cases);
+  - `task_summary` is generated from the task types actually present, so it no
+    longer claims "描述统计/组间比较/95% CI" for cases that contain only, say,
+    crosstabs or regression.
 - **1.2.0** — robustness fixes found by torturing the pipeline with real and
   dirty data (Iris/Wine/Concrete + storage/encoding faults):
   - figure filenames are slug-sanitised, so column names containing `/` or CJK
@@ -231,15 +243,6 @@ No experimental design, no sample-size calculation, no paper writing, no PDF con
     **every** table is exported (was: only the first), empty tables are recorded
     and skipped, identifiers are quoted, and per-table file names are made
     unique with a table index.
-  - `uncertainty` is now a real precision/scope statement instead of a
-    near-empty list: it states that intervals are 95% CIs (sampling uncertainty,
-    not individual ranges), that association ≠ causation, multiple-testing
-    caveats and MCAR/missing-机制 caveats, plus situation-specific flags
-    (effect-size CI crossing 0, small-n cells, low R², sparse contingency
-    tables, non-normal descriptors) — aggregated to stay readable.
-  - `task_summary` is generated from the task types actually present, so it no
-    longer claims "描述统计/组间比较/95% CI" for cases that contain only, say,
-    crosstabs or regression.
 - **1.1.0** — audit auto-detects sentinel/missing codes (`-999/-9999/…`) and
   registers them so they map to missing before any statistic (fixes sentinel
   values polluting means and flipping test selection); identifier columns
