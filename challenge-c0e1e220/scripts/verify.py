@@ -122,8 +122,14 @@ def load_clean_data(args):
     keep = [i for i in range(info["n_rows"]) if (i + 1) not in dup]
     raw = info.get("raw_columns") or info.get("columns") or {}
     cols = {}
+    profs = info.get("columns") or {}
     for c, vals in raw.items():
         v2 = [v.strip() if isinstance(v, str) else v for v in vals]
+        prof = profs.get(c) or {}
+        if prof.get("dtype") == "categorical":
+            canon = common.canonical_labels(v2)
+            if canon:
+                v2 = [canon.get(v, v) if isinstance(v, str) else v for v in v2]
         cols[c] = [v2[i] for i in keep]
     return cols, sentinels
 
@@ -317,6 +323,79 @@ def check_v5(args, report):
     report["v5"] = not missing and case_ok
 
 
+def check_v6_result_consistency(args, report):
+    """result.json must exist, cover every contract field, and every headline
+    number in result.json must match statistics.json (no hand-typed drift)."""
+    rr_path = os.path.join(args.out, "result.json")
+    st_path = os.path.join(args.out, "statistics.json")
+    if not os.path.exists(rr_path):
+        report["v6_result"] = {"skipped": "result.json not yet written"}
+        report["v6"] = None
+        return
+    rr = json.load(open(rr_path, encoding="utf-8"))
+    stats = json.load(open(st_path, encoding="utf-8")) if os.path.exists(st_path) else {}
+    failures = []
+
+    # build a lookup of authoritative numbers from statistics.json
+    truth = {}
+    for t in stats.get("tasks", []):
+        for r in t.get("results", []):
+            col = r.get("column") or r.get("target") or (
+                "-".join(r["pair"]) if r.get("pair") else None)
+            if col is None:
+                continue
+            truth[(t.get("id"), col)] = r
+
+    def close(a, b, tol=1e-4):
+        try:
+            a = float(a); b = float(b)
+        except (TypeError, ValueError):
+            return a == b
+        if b == 0:
+            return abs(a) <= tol
+        return abs(a - b) <= tol * max(1.0, abs(b))
+
+    checked = 0
+    for card in rr.get("results", []):
+        if card.get("status") == "failed":
+            continue
+        tid = card.get("task_id")
+        col = card.get("column") or card.get("target") or (
+            "-".join(card["pair"]) if card.get("pair") else None)
+        src = truth.get((tid, col))
+        if not src:
+            continue
+        kn = card.get("key_numbers") or {}
+        pairs = [("mean", "mean"), ("sd", "sd"), ("median", "median"),
+                 ("n_used", "n_used")]
+        for out_k, src_k in pairs:
+            if out_k in kn and src_k in src:
+                checked += 1
+                if not close(kn[out_k], src[src_k]):
+                    failures.append("result %s.%s=%r != statistics %r" % (
+                        col, out_k, kn[out_k], src[src_k]))
+        if card.get("type") == "regress" and "r2" in kn and src.get("model"):
+            checked += 1
+            if not close(kn["r2"], src["model"].get("r2")):
+                failures.append("result %s.r2 mismatch" % col)
+
+    # contract coverage
+    cf = None
+    if args.work:
+        cfp = os.path.join(args.work, "contract_fields.json")
+        if os.path.exists(cfp):
+            cf = json.load(open(cfp, encoding="utf-8"))
+    missing = []
+    if cf:
+        for fld in cf.get("fields", []):
+            if fld not in rr:
+                missing.append(fld)
+    case_ok = bool(rr.get("case_id"))
+    report["v6_result"] = {"numbers_checked": checked, "failures": failures,
+                           "contract_missing": missing, "case_id": case_ok}
+    report["v6"] = (not failures) and (not missing) and case_ok
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--plan", required=True)
@@ -330,7 +409,8 @@ def main():
     check_v3(args, report)
     check_v4(args, report)
     check_v5(args, report)
-    failed = [k for k in ("v2", "v3", "v4") if report.get(k) is False]
+    check_v6_result_consistency(args, report)
+    failed = [k for k in ("v2", "v3", "v4", "v6") if report.get(k) is False]
     if report.get("v5") is False:
         failed.append("v5")
     report["summary"] = "PASS" if not failed else "FAIL: %s" % ", ".join(failed)

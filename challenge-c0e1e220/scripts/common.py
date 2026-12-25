@@ -77,15 +77,64 @@ def is_missing(v):
 
 
 def try_float(v):
-    try:
-        return float(v)
-    except (TypeError, ValueError):
+    """Parse a cell to float, tolerating thousands separators ('1,234'),
+    surrounding spaces, and full-width digits. Returns None if not numeric."""
+    if v is None:
         return None
+    if isinstance(v, (int, float)):
+        try:
+            f = float(v)
+            return f if math.isfinite(f) else None
+        except Exception:
+            return None
+    s = str(v).strip()
+    if s == "":
+        return None
+    # normalise unicode minus / full-width digits
+    s = s.replace("\u2212", "-").replace("，", ",").translate(
+        {0xFF10 + i: 0x30 + i for i in range(10)})
+    try:
+        return float(s)
+    except (TypeError, ValueError):
+        pass
+    # thousands separators: 1,234 or 1,234.5 (only if a valid grouping pattern)
+    if "," in s:
+        cand = s.replace(",", "")
+        if re.fullmatch(r"[+-]?\d+(\.\d+)?", cand):
+            try:
+                return float(cand)
+            except ValueError:
+                return None
+    return None
 
 
 def is_number(v):
     f = try_float(v)
     return f is not None and math.isfinite(f)
+
+
+def canonical_labels(values):
+    """Return {raw_value: canonical_value} collapsing labels that differ only by
+    case and surrounding whitespace. Never merges distinct strings. None if no
+    collapsing is needed."""
+    from collections import defaultdict, Counter
+    groups = defaultdict(Counter)
+    for v in values:
+        if not isinstance(v, str):
+            continue
+        key = v.strip().lower()
+        if key == "":
+            continue
+        groups[key][v.strip()] += 1
+    mapping = {}
+    changed = False
+    for key, counts in groups.items():
+        canon = counts.most_common(1)[0][0]
+        for raw in counts:
+            if raw != canon:
+                changed = True
+            mapping[raw] = canon
+    return mapping if changed else None
 
 
 def looks_date(v):
@@ -118,8 +167,10 @@ def infer_column(col_values, n_rows):
         uniq[str(v).strip()] = uniq.get(str(v).strip(), 0) + 1
     n_uniq = len(uniq)
     if num_ok == n:
-        floats = np.array([float(v) for v in vals], dtype=float)
-        is_int = bool(np.all(np.abs(floats - np.round(floats)) < 1e-9))
+        floats = np.array([try_float(v) if try_float(v) is not None else np.nan
+                           for v in vals], dtype=float)
+        floats = floats[np.isfinite(floats)]
+        is_int = bool(len(floats) > 0 and np.all(np.abs(floats - np.round(floats)) < 1e-9))
         if is_int and n_uniq <= 10:
             # integer codes with few distinct values: nominal/ordinal, not metric
             return {"dtype": "categorical", "n_nonmissing": n, "n_unique": n_uniq,
@@ -128,6 +179,15 @@ def infer_column(col_values, n_rows):
                     "note": "integer-valued, <=10 distinct values"}
         return {"dtype": "numeric", "integer": is_int,
                 "n_nonmissing": n, "n_unique": n_uniq}
+    # Coerce columns that are numeric except for a minority of unparseable cells
+    # (e.g. '12.5 mg' units among bare numbers, or stray text): treat as numeric,
+    # the unparseable cells become missing. This keeps a single dirty cell from
+    # demoting a whole measurement column to text and silencing its analysis.
+    if n >= 3 and num_ok / n >= 0.8:
+        return {"dtype": "numeric", "integer": False,
+                "n_nonmissing": n, "n_unique": n_uniq,
+                "coerced_numeric": True,
+                "unparseable_cells": n - num_ok}
     if vu_ok >= max(0.5 * n, 1) and vu_ok / max(n, 1) >= 0.5:
         units = {}
         for x in vu:
@@ -144,6 +204,26 @@ def infer_column(col_values, n_rows):
     return {"dtype": "text", "n_nonmissing": n, "n_unique": n_uniq}
 
 
+def _looks_like_header(rows, n_cols):
+    """Robust header detection: the first row is a header if it is all
+    non-numeric labels AND at least one later row (within the first few) has a
+    numeric cell in the same column. Scanning several rows avoids mistaking a
+    header for data when row 2 happens to be all text (e.g. 'ctrl,NA')."""
+    if not rows:
+        return False
+    first = rows[0]
+    if any(is_number(c) for c in first):
+        return False
+    if len(first) != n_cols:
+        return False
+    later = rows[1:6]
+    for c in range(n_cols):
+        col_vals = [r[c] for r in later if c < len(r)]
+        if any(is_number(v) for v in col_vals):
+            return True
+    return False
+
+
 def parse_tabular(path):
     """Return dict with columns (list of lists of raw strings) and header."""
     raw = read_bytes(path)
@@ -155,11 +235,9 @@ def parse_tabular(path):
         return {"error": "no rows", "path": path}
     n_cols = max(len(r) for r in rows)
     rows = [r + [""] * (n_cols - len(r)) for r in rows]
-    first = rows[0]
-    header = not any(is_number(c) for c in first) and len(first) == n_cols and \
-        (len(rows) == 1 or any(is_number(c) for c in rows[1]))
+    header = _looks_like_header(rows, n_cols)
     if header:
-        names = [str(c).strip() or ("V%d" % (i + 1)) for i, c in enumerate(first)]
+        names = [str(c).strip() or ("V%d" % (i + 1)) for i, c in enumerate(rows[0])]
         body = rows[1:]
     else:
         names = ["V%d" % (i + 1) for i in range(n_cols)]
@@ -193,8 +271,7 @@ def parse_excel(path):
         return {"error": "no rows", "path": path}
     n_cols = max(len(r) for r in rows)
     rows = [r + [""] * (n_cols - len(r)) for r in rows]
-    header = not any(is_number(c) for c in rows[0]) and \
-        (len(rows) == 1 or any(is_number(c) for c in rows[1]))
+    header = _looks_like_header(rows, n_cols)
     if header:
         names = [str(c).strip() or ("V%d" % (i + 1)) for i, c in enumerate(rows[0])]
         body = rows[1:]
@@ -223,8 +300,16 @@ def find_data_files(root):
 
 def numeric_array(col_values, sentinels=None, unit_mode=False):
     """Convert raw strings to float array; missing -> np.nan.
-    Returns (arr, unit) where unit is detected value-unit or None."""
+    Returns (arr, unit) where unit is detected value-unit or None.
+    ``sentinels`` may be a list of numeric codes (e.g. -999); any cell equal to
+    one of them is treated as missing (np.nan)."""
     sentinels = sentinels or []
+    # Normalise sentinel codes to floats once for numeric comparison.
+    sent_float = set()
+    for sv in sentinels:
+        f = try_float(sv)
+        if f is not None:
+            sent_float.add(f)
     out = []
     unit = None
     for v in col_values:
@@ -240,9 +325,25 @@ def numeric_array(col_values, sentinels=None, unit_mode=False):
         f = try_float(v)
         if f is None:
             out.append(np.nan)
+        elif f in sent_float:
+            out.append(np.nan)
         else:
             out.append(f)
     return np.asarray(out, dtype=float), unit
+
+
+def slug(s, maxlen=60):
+    """Filesystem-safe token from a column name / label.
+
+    Replaces any character that is not [A-Za-z0-9._-] (including '/', '\\',
+    ':', spaces, unicode punctuation) with '_', collapses repeats, and trims.
+    Prevents column names like 'od280/od315_of_diluted_wines' from turning a
+    figure path into a bogus sub-directory."""
+    if s is None:
+        return "NA"
+    out = re.sub(r"[^0-9A-Za-z._-]+", "_", str(s)).strip("._-")
+    out = re.sub(r"_+", "_", out)
+    return (out or "col")[:maxlen]
 
 
 def fmt_num(x, sig=4):

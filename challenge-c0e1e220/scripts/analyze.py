@@ -54,6 +54,15 @@ def load_columns(info, plan, audit_report):
     cols = {}
     for cname, vals in raw.items():
         vals2 = [v.strip() if isinstance(v, str) else v for v in vals]
+        # conservative label normalisation for categorical grouping columns:
+        # collapse values that differ only by case / surrounding whitespace into
+        # a single canonical value (mode of the raw spellings). This prevents
+        # 'Control' / ' control' / 'CONTROL ' from being split into 3 groups.
+        prof = (info.get("columns") or {}).get(cname) or {}
+        if prof.get("dtype") == "categorical":
+            canonical = common.canonical_labels(vals2)
+            if canonical:
+                vals2 = [canonical.get(v, v) if isinstance(v, str) else v for v in vals2]
         cols[cname] = vals2
     return cols, sentinels
 
@@ -117,7 +126,7 @@ def task_describe(task, cols, profs, sentinels, out_dir, seed):
         fl = prof.get("outliers") or {}
         r["outliers_mad"] = fl.get("mad_outliers", [])
         r["outliers_iqr"] = fl.get("iqr_outliers", [])
-        fig = os.path.join(out_dir, FIG_DIR, "fig_describe_%s_%s.png" % (task["id"], cname))
+        fig = os.path.join(out_dir, FIG_DIR, "fig_describe_%s_%s.png" % (task["id"], common.slug(cname)))
         common.fig_hist(clean, "Distribution of %s" % cname,
                         ("%s (%s)" % (cname, r["unit"])) if r["unit"] else cname, fig)
         figs[fig] = {"task": task["id"], "type": "describe", "column": cname,
@@ -216,7 +225,7 @@ def task_compare2(task, cols, profs, sentinels, out_dir, seed):
         if wt:
             r["mean_diff_ci95"] = wt["ci95_diff"]
             r["mean_diff"] = wt["mean_diff"]
-        fig = os.path.join(out_dir, FIG_DIR, "fig_compare2_%s_%s.png" % (task["id"], cname))
+        fig = os.path.join(out_dir, FIG_DIR, "fig_compare2_%s_%s.png" % (task["id"], common.slug(cname)))
         common.fig_box_compare([a_c, b_c], [str(want[0]), str(want[1])],
                                "%s by %s" % (cname, gcol), fig)
         figs[fig] = {"task": task["id"], "type": "compare2", "column": cname,
@@ -416,7 +425,7 @@ def task_compare_k(task, cols, profs, sentinels, out_dir, seed):
                     pw_es.append({"pair": [str(levels[i]), str(levels[j])],
                                   "hedges_g": g["g"], "ci95": [g["ci95_low"], g["ci95_high"]]})
         r["pairwise_effect_sizes"] = pw_es
-        fig = os.path.join(out_dir, FIG_DIR, "fig_compare_k_%s_%s.png" % (task["id"], cname))
+        fig = os.path.join(out_dir, FIG_DIR, "fig_compare_k_%s_%s.png" % (task["id"], common.slug(cname)))
         common.fig_box_compare(groups, [str(x) for x in levels],
                                "%s by %s" % (cname, gcol), fig)
         figs[fig] = {"task": task["id"], "type": "compare_k", "column": cname,
@@ -489,7 +498,7 @@ def task_correlate(task, cols, profs, sentinels, out_dir, seed):
                          "r_squared": rv * rv}
             eff = rv
         sig = common.sig_wording(pv, "r", eff)
-        fig = os.path.join(out_dir, FIG_DIR, "fig_correlate_%s_%s_%s.png" % (task["id"], c1, c2))
+        fig = os.path.join(out_dir, FIG_DIR, "fig_correlate_%s_%s_%s.png" % (task["id"], common.slug(c1), common.slug(c2)))
         common.fig_scatter(x, y, "%s vs %s (r=%s)" % (c1, c2, common.fmt_num(rv, 3)),
                            c1, c2, fig, fit=use_pearson)
         figs[fig] = {"task": task["id"], "type": "correlate", "pair": [c1, c2],

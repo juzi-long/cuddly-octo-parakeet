@@ -110,6 +110,58 @@ def audit_tabular(info):
     return out
 
 
+# Canonical missing-value / sentinel codes that are never legitimate measurements.
+CANONICAL_SENTINELS = {-999.0, -9999.0, -99999.0, -999999.0,
+                       9999.0, 99999.0, 999999.0, 9999999.0}
+
+
+def detect_sentinel_values(info):
+    """Return {column: [sentinel values]} for the tabular file `info`.
+
+    A value is registered as a column sentinel when it is a canonical missing
+    code (-999/-9999/...) present in the column, OR a SENTINEL_SUSPECTS value
+    that is both a robust (MAD) outlier and appears at least twice in that
+    column. Real zeros / -1 / 999 used as data are therefore NOT dropped unless
+    they repeat as clear codes far from the bulk of the data.
+    """
+    out = {}
+    cols = info.get("raw_columns") or {}
+    profs = info.get("columns") or {}
+    for cname, prof in profs.items():
+        if prof.get("dtype") not in ("numeric", "numeric_with_unit"):
+            continue
+        vals = cols.get(cname) or []
+        mad_out = set((prof.get("outliers") or {}).get("mad_outliers") or [])
+        found = {}
+        for i, v in enumerate(vals):
+            f = common.try_float(v)
+            if f is None:
+                continue
+            row = i + 1
+            if f in CANONICAL_SENTINELS:
+                found.setdefault(f, []).append(row)
+            elif f in common.SENTINEL_SUSPECTS and row in mad_out:
+                found.setdefault(f, []).append(row)
+        reg = sorted(float(sv) for sv, rows in found.items()
+                     if sv in CANONICAL_SENTINELS or len(rows) >= 2)
+        if reg:
+            out[cname] = reg
+    return out
+
+
+def is_id_like(cname, prof, n_rows):
+    """True if the column looks like a row identifier / index (skip in analysis)."""
+    low = str(cname).lower().strip()
+    tokens = set(re.split(r"[_\-\s]+", low))
+    if tokens & {"id", "index", "idx", "rowid", "uid", "gid", "serial",
+                 "编号", "序号"}:
+        return True
+    if prof.get("dtype") == "numeric" and prof.get("integer") \
+            and prof.get("n_unique") == n_rows and n_rows > 1:
+        return True
+    return False
+
+
 def suggest_plan(audit_files, db_files):
     """Heuristic plan generation from the data shape (agent reviews it)."""
     tasks = []
@@ -139,18 +191,31 @@ def suggest_plan(audit_files, db_files):
 
     numeric_cols = []
     categorical_cols = []
-    for cname, prof in info["columns"].items():
-        if prof["dtype"] in ("numeric", "numeric_with_unit"):
-            numeric_cols.append(cname)
-        elif prof["dtype"] == "categorical":
-            categorical_cols.append(cname)
+    if info:
+        for cname, prof in info["columns"].items():
+            if is_id_like(cname, prof, info["n_rows"]):
+                continue
+            if prof["dtype"] in ("numeric", "numeric_with_unit"):
+                numeric_cols.append(cname)
+            elif prof["dtype"] == "categorical":
+                categorical_cols.append(cname)
 
     for c in numeric_cols[:20]:
         add({"type": "describe", "columns": [c], "question": ""})
 
     for gcol in categorical_cols:
         prof = info["columns"][gcol]
+        # canonicalise labels so case/whitespace variants are not separate groups
+        raw_col = (info.get("raw_columns") or {}).get(gcol) or []
+        canon = common.canonical_labels(raw_col)
         levels = prof.get("levels") or []
+        if canon:
+            seen = []
+            for lv in levels:
+                c = canon.get(lv, lv)
+                if c not in seen:
+                    seen.append(c)
+            levels = seen
         if len(levels) == 2 and numeric_cols:
             for c in numeric_cols[:15]:
                 add({"type": "compare2", "group": gcol,
@@ -180,15 +245,22 @@ def suggest_plan(audit_files, db_files):
         add({"type": "correlate", "pairs": pairs, "question": ""})
         add({"type": "regress", "target": target, "predictors": preds[:20],
              "question": ""})
+    # Suggest treat-correlate-all → keep it lightweight for narrow tables
     elif len(numeric_cols) >= 2 and len(numeric_cols) <= 12:
         pairs = [[a, b] for i, a in enumerate(numeric_cols)
                  for b in numeric_cols[i + 1:]][:30]
         add({"type": "correlate", "pairs": pairs, "question": ""})
 
+    # Register detected sentinel codes so the analysis treats them as missing.
+    sentinels = detect_sentinel_values(info)
+    cleaning = {}
+    if sentinels:
+        cleaning["sentinel_values"] = sentinels
+
     return {"data_file": data_file, "db_file": db_files[0] if db_files else None,
             "tasks": tasks, "seed": common.DEFAULT_SEED,
             "note": "suggested by heuristic; review against the task questions",
-            "cleaning": {}}
+            "cleaning": cleaning}
 
 
 def main():
@@ -224,29 +296,49 @@ def main():
                     import csv as _csv
                     uri = "file:%s?mode=ro" % path.replace("\\", "/")
                     _con = sqlite3.connect(uri, uri=True)
-                    for t in (inv.get("tables") or []):
-                        tname = t["name"]
-                        csv_path = os.path.join(
-                            export_dir, "%s__%s.csv" % (
-                                os.path.basename(path), tname))
-                        cur2 = _con.cursor()
-                        cur2.execute("SELECT * FROM %s" % tname)
-                        colnames = [d[0] for d in cur2.description]
-                        with open(csv_path, "w", newline="",
-                                  encoding="utf-8") as fo:
-                            w = _csv.writer(fo)
-                            w.writerow(colnames)
-                            for row in cur2:
-                                w.writerow(
-                                    ["" if v is None else str(v) for v in row])
+                    try:
+                        for ti, t in enumerate(inv.get("tables") or []):
+                            tname = t["name"]
+                            # unique, filesystem-safe file stem per table
+                            # (CJK/base table names collapse to the same slug,
+                            #  so prefix the table index to avoid overwrite)
+                            stem = "%s__t%d_%s" % (
+                                common.slug(os.path.splitext(os.path.basename(path))[0]),
+                                ti, common.slug(tname))
+                            if t.get("n_rows", 1) == 0:
+                                # empty table: record it but nothing to analyse
+                                sub = {"path": stem + ".csv",
+                                       "kind": "tabular",
+                                       "source_db": path, "source_table": tname,
+                                       "snapshot": snap, "n_rows": 0,
+                                       "n_cols": len(t.get("columns") or []),
+                                       "columns": {}, "header": True,
+                                       "delimiter": ",", "empty_table": True,
+                                       "note": "empty table (0 rows)"}
+                                report["files"].append(sub)
+                                continue
+                            csv_path = os.path.join(export_dir, stem + ".csv")
+                            cur2 = _con.cursor()
+                            # quote identifier so CJK / spaces / punctuation names work
+                            q = '"%s"' % tname.replace('"', '""')
+                            cur2.execute("SELECT * FROM %s" % q)
+                            colnames = [d[0] for d in cur2.description]
+                            with open(csv_path, "w", newline="",
+                                      encoding="utf-8") as fo:
+                                w = _csv.writer(fo)
+                                w.writerow(colnames)
+                                for row in cur2:
+                                    w.writerow(
+                                        ["" if v is None else str(v) for v in row])
+                            sub = audit_tabular(common.parse_tabular(csv_path))
+                            sub["source_db"] = path
+                            sub["source_table"] = tname
+                            sub["snapshot"] = snap
+                            sub["sha256"] = sha256_file(csv_path)
+                            report["files"].append(sub)
+                            tabulars.append(sub)
+                    finally:
                         _con.close()
-                        sub = audit_tabular(common.parse_tabular(csv_path))
-                        sub["source_db"] = path
-                        sub["source_table"] = tname
-                        sub["snapshot"] = snap
-                        sub["sha256"] = sha256_file(csv_path)
-                        report["files"].append(sub)
-                        tabulars.append(sub)
                 except Exception as e:
                     report["errors"].append(
                         {"path": path,
@@ -286,11 +378,15 @@ def main():
             lines.append("ERROR: %s" % rec.get("error"))
             continue
         if rec.get("kind") == "tabular":
+            if rec.get("empty_table"):
+                lines.append("empty table (0 rows) — recorded, nothing to analyse")
+                lines.append("")
+                continue
             lines.append("rows=%d cols=%d header=%s delimiter=%s" % (
                 rec["n_rows"], rec["n_cols"], rec["header"], rec["delimiter"]))
             lines.append("exact_duplicate_rows=%d %s" % (
                 rec.get("n_exact_duplicate_rows", 0),
-                str(rec.get("exact_duplicate_rows")[:20])))
+                str((rec.get("exact_duplicate_rows") or [])[:20])))
             if rec.get("n_near_duplicate_groups"):
                 lines.append("near_duplicate_groups=%d (report only, confirm before removing): %s"
                              % (rec["n_near_duplicate_groups"],

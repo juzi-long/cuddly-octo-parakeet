@@ -48,11 +48,12 @@ Edit `/app/work/audit/plan.json` (the audit already suggested this plan):
 ], "seed": 20251214, "cleaning": {}}
 ```
 
-## Step 3 — analyze + verify
+## Step 3 — analyze + verify + assemble
 
 ```bash
 python3 $SKILL_DIR/scripts/analyze.py --plan /app/work/audit/plan.json --audit /app/work/audit --out /app/output
-python3 $SKILL_DIR/scripts/verify.py --plan /app/work/audit/plan.json --audit /app/work/audit --out /app/output --work /app/work
+python3 $SKILL_DIR/scripts/report.py  --audit /app/work/audit --out /app/output --work /app/work
+python3 $SKILL_DIR/scripts/verify.py  --plan /app/work/audit/plan.json --audit /app/work/audit --out /app/output --work /app/work
 ```
 
 Example (illustrative) snippet of `analysis_report.md`:
@@ -64,9 +65,15 @@ Example (illustrative) snippet of `analysis_report.md`:
 - zh: A vs B 在 value_mg 上：Welch t=-4.11, df=6.2, p=0.006；效应量 Hedges' g=-2.51（95% CI -4.56–-0.46）。统计显著且效应量大，证据支持存在该差异；是否具有实际意义需结合领域阈值判断。
 ```
 
-## Step 4 — result.json
+## Step 4 — result.json (deterministic, no hand-typing)
 
 ```bash
-python3 $SKILL_DIR/scripts/result_helper.py --contract /app/work/contract_fields.json --out /app/output/result.json
-# then edit the skeleton to fill every contract field with values from statistics.json
+python3 $SKILL_DIR/scripts/report.py --audit /app/work/audit --out /app/output --work /app/work
 ```
+
+`report.py` writes `result.json` **directly from** `statistics.json` /
+`cleaning_log.json` / `audit_report.json` — every contract field is filled,
+numbers are copied (not retyped), and `verify.py` (V6) asserts each headline
+number matches `statistics.json`. It also writes the human-readable
+`final_report.md`. (The legacy `result_helper.py` only writes an empty skeleton
+and is kept for compatibility.)

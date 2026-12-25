@@ -28,10 +28,11 @@ REQUIREMENTS.md          this file
 GITHUB_URL.txt           public GitHub link of this work
 examples/EXAMPLE.md      minimal call example (synthetic data, marked illustrative)
 scripts/common.py        shared deterministic utilities
-scripts/audit.py         S2 data audit + plan suggestion + SQLite table export
+scripts/audit.py         S2 data audit + sentinel/id detection + plan suggestion + SQLite export
 scripts/analyze.py       S4 deterministic analysis engine
-scripts/verify.py        S5 replay + cross-check + bookkeeping + contract check
-scripts/result_helper.py S6 result.json skeleton from output_contract
+scripts/verify.py        S5 replay + cross-check + bookkeeping + contract + result-consistency (V6)
+scripts/report.py        S6 deterministic result.json + final_report.md from statistics.json
+scripts/result_helper.py (legacy) result.json skeleton helper, kept for compatibility
 ```
 
 All files are UTF-8 text. The package respects the challenge limits: well under
@@ -46,6 +47,16 @@ All files are UTF-8 text. The package respects the challenge limits: well under
 - Key statistics are recomputed by independent formulas and compared (V3).
 - Row accounting is reconciled: raw = cleaned + duplicate-removed, and every
   analysis records n_used + n_missing_excluded (V4).
+- Sentinel / missing codes (`-999/-9999/…`) are auto-detected and mapped to
+  missing before any statistic (never fed into a mean or a test).
+- Columns that are numeric except for a minority of unparseable cells are
+  coerced to numeric (bad cells → missing); thousands separators and full-width
+  digits are parsed; header detection scans several rows; categorical labels
+  differing only by case/whitespace are canonicalised.
+- Every SQLite table is exported (not just the first), empty tables are recorded
+  and skipped, and per-table files are uniquely named.
+- `report.py` copies numbers straight from `statistics.json` into `result.json`;
+  V6 asserts every headline number matches, so nothing is hand-typed.
 - Every run records python/numpy/scipy/matplotlib versions, script SHA-256 and
   plan SHA-256 in `versions.txt` and `run.log`.
 

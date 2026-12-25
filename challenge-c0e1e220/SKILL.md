@@ -38,7 +38,12 @@ python3 $SKILL_DIR/scripts/audit.py --input /input --out /app/work/audit
 
 Read `/app/work/audit/audit_summary.md` (1 call). It reports, per data file: schema, dtypes, missing counts, sentinel suspects, outliers, exact/near duplicates, unit detection, and for SQLite files the table inventory. Resolve open questions with the data dictionary, NOT by guessing:
 
-- sentinel codes → confirm against data dictionary, else treat as missing only if the audit flags them;
+- sentinel codes → the audit **auto-detects** canonical missing codes
+  (`-999/-9999/…` present in a numeric column, or a suspect value repeated at
+  least twice as a robust outlier) and writes them into `plan.cleaning.sentinel_values`;
+  the analysis then treats them as missing (never as real measurements). You may
+  add codes the task states (e.g. `-99`, `9999`) to that same map; do **not**
+  invent sentinels that the data does not show;
 - unit ambiguity → if the task does not state the unit, mark `unit_unknown` and say so in the report; never assume (μg vs mg, cm vs m);
 - near-duplicates → treat as duplicates ONLY if the data dictionary / task confirms they are re-entries.
 
@@ -76,24 +81,48 @@ python3 $SKILL_DIR/scripts/verify.py --plan /app/work/audit/plan.json --audit /a
 
 Read the summary lines. Fix only if a check fails and you understand why; otherwise record the failure honestly in the report. On failure of the deterministic replay (should not happen), re-run S4 once.
 
-### S6. Write results (1-2 calls)
+### S6. Assemble deliverables (scripted — no hand-typing)
 
 ```bash
-python3 $SKILL_DIR/scripts/result_helper.py --contract /app/work/contract_fields.json --out /app/output/result.json
+python3 $SKILL_DIR/scripts/report.py --audit /app/work/audit --out /app/output --work /app/work
 ```
 
-This writes a result.json skeleton containing **every field** of the output_contract from S1 plus `case_id`. Edit the skeleton to fill the values from `/app/output/statistics.json` and `/app/output/analysis_report.md` (edit the file in place; do not recreate it from memory). Rules:
+`report.py` deterministically builds **both** `/app/output/result.json` and
+`/app/output/final_report.md` **from** `statistics.json` / `cleaning_log.json`
+/ `audit_report.json`, so no number is retyped and no contract field is
+forgotten:
 
-- Copy numbers with the same precision as statistics.json. Do not recompute or round differently.
-- Any contract field that cannot be answered → keep `null` and add an entry in `limitations` naming the field and the reason.
-- Set `status` (one of: `success` / `partial` / `failed`), fill `sources` (paths of the input files used), `uncertainty` (list of open issues: unresolved units, failed queries, assumption violations), `change_records` (list of every data modification with rule id, from `cleaning_log.json`).
-- result.json must be valid UTF-8 JSON. Do NOT put credentials or tokens anywhere in outputs.
+- `result.json` contains every `output_contract` field (read from
+  `/app/work/contract_fields.json`; unknown extras are kept `null` and listed
+  in `limitations`), plus a structured `results` array — one **card per task**
+  with `question`, `method`, `key_numbers`, `effect_size`,
+  `confidence_interval`, `interpretation` (zh/en), and an `evidence` block
+  pointing at the figure and the statistics row. It also carries
+  `data_quality` (per-file missing / outliers / duplicates + row bookkeeping),
+  `limitations` (assumption violations, unknown units, sentinels, failures),
+  `uncertainty` (precision & scope: interval meaning, association≠causation,
+  multiple-testing and missing-mechanism caveats, plus per-result flags such as
+  effect-size CI crossing 0, small-n, low R², sparse tables), `sources` and
+  `change_records`. Numbers are
+  copied from `statistics.json`, **not** recomputed — so they cannot drift.
+- `status` is `success` only when no task errored; otherwise `partial` and the
+  failing tasks and reasons are listed. It is never overstated.
+- `final_report.md` is the human-readable version: one section per question
+  (method, numbers with units, effect size, CI, interpretation, figure path),
+  then 数据质量与清洗, 异常与限制, 不确定性.
 
-Then write the final readable report `/app/output/final_report.md` in the task's language: one section per question (method, numbers with units, effect size, CI, interpretation, evidence file paths), plus a section "数据质量与清洗" (what was missing/outliers/duplicates and what was done), and "异常与限制". Figures already exist under `/app/output/figures/`.
+Review `result.json`; fix anything you understand at the **plan** level and
+re-run S4–S6 rather than editing numbers by hand (hand edits break the v6
+consistency check). Never put credentials or tokens in outputs.
 
 ### S7. Exit checklist (1 call)
 
-Before finishing the case, confirm: result.json exists and every contract field is filled; case_id matches; all numbers traceable to statistics.json; cleaning_log.json and run.log exist; figures referenced exist on disk. Then answer the user briefly in the task's language with the main conclusions and the path to the deliverables.
+`verify.py` (S5, below) already asserts: deterministic replay is byte-identical
+(v2), key statistics recompute (v3), row bookkeeping reconciles (v4), the
+contract is covered (v5), and **every headline number in result.json matches
+statistics.json** (v6). Only finish when verify reports `PASS` (or record the
+honest reason it cannot). Then answer the user briefly in the task's language
+with the main conclusions and the deliverable paths.
 
 ## Statistical decision rules (apply in plan authoring; scripts implement them)
 
@@ -158,6 +187,16 @@ Interpretation bands: d/g/Δ: 0.2 small, 0.5 medium, 0.8 large; η²: 0.01/0.06/
 
 ## Data quality rules (scripts enforce; you confirm)
 
+- **Identifier columns**: columns that are row ids / indices (name contains
+  id/index/序号/编号, or integer with all-unique values and a row-number pattern)
+  are **excluded** from the suggested analysis plan — they are not
+  measurements and must not be described or compared. Re-add only if the task
+  explicitly treats one as a variable.
+- **Sentinel / missing codes**: auto-detected (see S2) and registered in
+  `plan.cleaning.sentinel_values`; the analysis maps them to missing **before**
+  any statistic, so a `-999` never reaches a mean. The applied codes are echoed
+  in `limitations`.
+
 - **Missing values**: counted per column; never silently imputed with 0 or dropped. Default: report counts, run primary analysis on complete cases for the variables involved, note the effective n in every result. If the task explicitly requires imputation, use median (skewed) or mean (symmetric) imputation and record it in `change_records`. If >20% missing in a key column, warn and add a sensitivity note.
 - **Outliers**: flagged by MAD-based robust z (>3.5) and IQR fences; reported with indices; NOT silently deleted. Primary analysis includes them; if the task asks for robustness, also report results excluding flagged outliers, both numbers side by side, decision logged.
 - **Duplicates**: exact duplicate rows are counted and removed once (indices logged); near-duplicates are reported and removed only if the data dictionary confirms re-entry. Every removal goes to `cleaning_log.json` with rule id.
@@ -172,3 +211,42 @@ Interpretation bands: d/g/Δ: 0.2 small, 0.5 medium, 0.8 large; η²: 0.01/0.06/
 ## What this skill does NOT do
 
 No experimental design, no sample-size calculation, no paper writing, no PDF content parsing (if a PDF appears among inputs and text extraction is needed, use `pdftotext` if available and record its version in run.log). No fabricated software state: if a tool or file is absent, say so.
+
+## Version
+
+- **1.2.0** — robustness fixes found by torturing the pipeline with real and
+  dirty data (Iris/Wine/Concrete + storage/encoding faults):
+  - figure filenames are slug-sanitised, so column names containing `/` or CJK
+    (e.g. Wine's `od280/od315_of_diluted_wines`) no longer become bogus
+    sub-paths and crash the figure step;
+  - `try_float` accepts thousands separators (`1,234`), full-width digits and
+    unicode minus; columns that are numeric except for a minority of
+    unparseable cells are coerced to numeric (bad cells → missing) instead of
+    being silently demoted to text and skipped;
+  - header detection scans several rows, so a first data row that happens to be
+    all text (e.g. `ctrl,NA`) no longer hides the header and silences analysis;
+  - categorical group labels differing only by case/whitespace are canonicalised
+    (`Control`/` control`/`CONTROL ` → one group) in audit, analyze and verify;
+  - SQLite export no longer closes the connection inside the table loop, so
+    **every** table is exported (was: only the first), empty tables are recorded
+    and skipped, identifiers are quoted, and per-table file names are made
+    unique with a table index.
+  - `uncertainty` is now a real precision/scope statement instead of a
+    near-empty list: it states that intervals are 95% CIs (sampling uncertainty,
+    not individual ranges), that association ≠ causation, multiple-testing
+    caveats and MCAR/missing-机制 caveats, plus situation-specific flags
+    (effect-size CI crossing 0, small-n cells, low R², sparse contingency
+    tables, non-normal descriptors) — aggregated to stay readable.
+  - `task_summary` is generated from the task types actually present, so it no
+    longer claims "描述统计/组间比较/95% CI" for cases that contain only, say,
+    crosstabs or regression.
+- **1.1.0** — audit auto-detects sentinel/missing codes (`-999/-9999/…`) and
+  registers them so they map to missing before any statistic (fixes sentinel
+  values polluting means and flipping test selection); identifier columns
+  excluded from the suggested plan; new `report.py` deterministically
+  assembles `result.json` + `final_report.md` from `statistics.json` (no
+  hand-typed numbers, no forgotten contract field); `verify.py` gains a **v6**
+  check that every headline number in `result.json` matches `statistics.json`
+  and the contract is covered.
+- **1.0.0** — initial auditable pipeline (audit → plan → analyze → verify →
+  result skeleton).
