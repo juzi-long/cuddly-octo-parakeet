@@ -1,0 +1,30 @@
+{
+  "python": ">=3.10",
+  "required_packages": {
+    "python-pptx": "editable PPTX authoring (primary builder)",
+    "pymupdf": "PDF text and figure extraction (import name: fitz)",
+    "pypdf": "PDF text fallback when PyMuPDF is unavailable",
+    "Pillow": "PNG preview rendering and non-blank checks",
+    "matplotlib": "font discovery + generating figure assets in tests"
+  },
+  "optional_packages": {
+    "python-pptx": "if missing, the stdlib OOXML writer pptx_stdlib.py is used instead"
+  },
+  "external_tools": {
+    "libreoffice_or_soffice": "optional; converts the PPTX to PDF for a true render. Without it, geometry PNG previews are produced."
+  },
+  "standard_library_fallback": [
+    "zipfile + xml (pptx_stdlib.py writes a valid editable PPTX without python-pptx)",
+    "http-free: no network required at run time"
+  ],
+  "fonts": {
+    "latin_default": "Calibri (substituted if unavailable)",
+    "cjk_default": "Microsoft YaHei / SimHei / Noto Sans CJK SC (auto-selected for Chinese decks)"
+  },
+  "limits": {
+    "max_text_files": 50,
+    "max_each_text_file_kb": 500,
+    "max_total_text_kb": 2048,
+    "network_required": false
+  }
+}
