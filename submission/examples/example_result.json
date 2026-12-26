@@ -611,10 +611,10 @@
       ],
       "raw_snapshot": [
         {
-          "path": "C:\\Users\\lenovo、\\Documents\\deepseek-harness\\学习工作对话处理\\challenge-a0e888fa\\submission\\examples\\example_case.json",
-          "name": "example_case.json",
-          "bytes": 1643,
-          "sha256": "4cfb2beb20e1c32387f0dbaf4646535b2b22873e21f7b4621df41b86c0a16123",
+          "path": "in\\case.json",
+          "name": "case.json",
+          "bytes": 1700,
+          "sha256": "dbae6e03023a0ebf77e1e53f6aa7826c1249866a6f0ca84e2c14b2974edfc1c0",
           "role": "case_contract"
         }
       ],
@@ -646,18 +646,24 @@
         "rule": "physical_bounds"
       }
     ],
-    "uncertainty": [],
+    "uncertainty": [
+      "measurements: 1 duplicate group(s) removed by key ['SampleID']; if any duplicate row is an independent measurement rather than a re-entry, removing it changes the sample size.",
+      "measurements: 4 conflicting value(s) inside duplicate groups for column(s) ['Conc_mg_L', 'Note', 'SampleID', 'pH']; values were not merged — a human must decide which record is correct.",
+      "measurements.pH: 1 flagged value(s) retained as-is (never silently deleted); if these are real high/low values or instrument faults is for the domain expert to confirm.",
+      "measurements.Conc_mg_L: 2 missing cell(s) left as null without imputation (below_lod=1, sentinel_missing=1); downstream stats should state the effective n per column.",
+      "measurements: unit conversion applied (μg/mL->mg/L, 1 cell(s)); original values kept in change_log for reversal."
+    ],
     "provenance": {
       "skill": "scientific-data-cleaning",
-      "skill_version": "1.0.0",
+      "skill_version": "1.1.0",
       "python": "3.13.12 (tags/v3.13.12:1cbe481, Feb  3 2026, 18:22:25) [MSC v.1944 64 bit (AMD64)]",
-      "input_dir": "C:\\Users\\lenovo、\\Documents\\deepseek-harness\\学习工作对话处理\\challenge-a0e888fa\\submission\\examples",
+      "input_dir": "in",
       "input_files": [
         {
-          "path": "C:\\Users\\lenovo、\\Documents\\deepseek-harness\\学习工作对话处理\\challenge-a0e888fa\\submission\\examples\\example_case.json",
-          "name": "example_case.json",
-          "bytes": 1643,
-          "sha256": "4cfb2beb20e1c32387f0dbaf4646535b2b22873e21f7b4621df41b86c0a16123",
+          "path": "in\\case.json",
+          "name": "case.json",
+          "bytes": 1700,
+          "sha256": "dbae6e03023a0ebf77e1e53f6aa7826c1249866a6f0ca84e2c14b2974edfc1c0",
           "role": "case_contract"
         }
       ]

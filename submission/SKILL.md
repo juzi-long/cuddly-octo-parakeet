@@ -206,6 +206,11 @@ python3 "$SKILL_DIR/scripts/clean_case.py" run \
 
 ## 9. 版本与资源
 
-- Skill 版本：1.0.0
+- Skill 版本：1.1.0
 - 脚本依赖：Python 3.10+ 标准库；如环境有 `openpyxl` 可读取 `.xlsx`，没有则明确报告。
 - 规则与模板：`references/cleaning_rules.md`、`references/data_dictionary_template.md`、`references/output_contract.md`。
+
+### 1.1.0 变更
+
+- `result.json` 的 `uncertainty` 不再是空数组：现在由本次运行的真实结果派生——重复组（含"主键是推断的"提示）、重复组内冲突值、保留未删的异常值、缺失按原因计数、实际执行过的单位换算（可逆）、解析失败单元格，以及字典未给单位而未猜测的数值列。每条都指向具体的表/列/计数，可从 `quality_report.json`/`change_log.json` 复算。
+- 原先 `uncertainty` 只在解析错误/歧义日期/无表时才写，普通案例恒为 `[]`（与 §3.3/§7 的"冲突/单位不明写入 uncertainty"要求不符）。

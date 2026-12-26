@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 # ---------------------------------------------------------------------------
 # generic helpers
@@ -1531,6 +1531,73 @@ def build_cross_table_alignment(cleaned_tables: List[Dict[str, Any]]) -> Dict[st
     return {"tables": table_info, "pairs": pairs}
 
 
+def derive_uncertainties(
+    cleaned_tables: List[Dict[str, Any]],
+    rule_entries: List[Dict[str, Any]],
+    field_map: Dict[str, Dict[str, Any]],
+) -> List[str]:
+    """Build honest 'what could be wrong / what needs a human' statements from this run.
+
+    Everything is keyed to values the cleaner actually computed: duplicate groups (and
+    whether the key was only inferred), conflicting duplicate values, retained anomalies,
+    missing-reason splits, unit conversions, parse errors. Nothing is invented.
+    """
+    out: List[str] = []
+    seen = set()
+
+    def add(line: str) -> None:
+        if line and line not in seen:
+            seen.add(line)
+            out.append(line)
+
+    for t in cleaned_tables:
+        name = t["name"]
+        q = t.get("quality") or {}
+        # duplicates / inferred key
+        groups = t.get("duplicate_groups") or []
+        if groups:
+            inferred = any(g.get("inferred_key") for g in groups)
+            keys = groups[0].get("key_columns") or []
+            add(f"{name}: {len(groups)} duplicate group(s) removed by key {keys}"
+                + (" (key was inferred from high-uniqueness columns, not declared in the dictionary — confirm it is a real primary key)" if inferred else "")
+                + "; if any duplicate row is an independent measurement rather than a re-entry, removing it changes the sample size.")
+        conflicts = t.get("duplicate_conflicts") or []
+        if conflicts:
+            cols = sorted({c.get("column") for c in conflicts if c.get("column")})
+            add(f"{name}: {len(conflicts)} conflicting value(s) inside duplicate groups for column(s) {cols}; "
+                "values were not merged — a human must decide which record is correct.")
+        # retained anomalies
+        anomalies = t.get("anomalies") or []
+        by_col: Dict[str, int] = {}
+        for a in anomalies:
+            by_col[a.get("column", "?")] = by_col.get(a.get("column", "?"), 0) + 1
+        for col, n in by_col.items():
+            add(f"{name}.{col}: {n} flagged value(s) retained as-is (never silently deleted); "
+                "if these are real high/low values or instrument faults is for the domain expert to confirm.")
+        # missing reasons
+        for col, stats in (q.get("missing") or {}).items():
+            reasons = stats.get("missing_reasons") or {}
+            if stats.get("missing_count"):
+                parts = ", ".join(f"{k}={v}" for k, v in sorted(reasons.items()))
+                add(f"{name}.{col}: {stats.get('missing_count')} missing cell(s) left as null without imputation ({parts}); "
+                    "downstream stats should state the effective n per column.")
+        # unit conversions actually applied
+        convs = t.get("conversions") or []
+        if convs:
+            pairs = sorted({f"{c.get('from_unit')}->{c.get('to_unit')}" for c in convs})
+            add(f"{name}: unit conversion applied ({', '.join(pairs)}, {len(convs)} cell(s)); original values kept in change_log for reversal.")
+        # parse errors
+        if t.get("parse_errors"):
+            add(f"{name}: {len(t['parse_errors'])} cell(s) could not be parsed and were set to null (listed in parse_errors).")
+        # columns declared in the dictionary without a unit and with no inferred unit
+        for col in t.get("columns") or []:
+            info = field_map.get(col) or field_map.get(normalize_field_name(col)) or {}
+            if info.get("type") in ("numeric", "number", "float", "continuous") and not info.get("unit") and not info.get("target_unit"):
+                if not (t.get("quality", {}).get("missing", {}).get(col, {}).get("missing_count")):
+                    add(f"{name}.{col}: no unit in the dictionary; values kept as-is without guessing a unit.")
+    return out
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     case_path = Path(args.case)
     input_dir = Path(args.input)
@@ -1620,6 +1687,10 @@ def cmd_run(args: argparse.Namespace) -> int:
             all_uncertainties.append("No tables were discovered; result is partial.")
         if any(t["parse_errors"] for t in cleaned_tables):
             status = "partial"
+        # --- 1.1.0: derive precision/scope uncertainties from this run's real results ---
+        for item in derive_uncertainties(cleaned_tables, data["rule_entries"], field_map):
+            if item not in all_uncertainties:
+                all_uncertainties.append(item)
         result = build_result(
             data["case"], data["case_id"], status, data["contract"], data["contract_fields"],
             cleaned_tables, quality_report, all_changes, all_anomalies, all_duplicates,
@@ -1636,6 +1707,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         write_json(out_dir / "cross_table_alignment.json", cross_table_alignment)
         write_json(out_dir / "change_log.json", {"changes": all_changes[:5000], "truncated": len(all_changes) > 5000, "total": len(all_changes)})
         write_json(out_dir / "rules_applied.json", {"rules": rules_applied, "case_rule_entries": data["rule_entries"]})
+
         write_json(out_dir / "raw_snapshot.json", {"case_path": str(case_path), "files": data["file_meta"]})
         # If output_contract uses file names instead of field names, materialize them too.
         for field in data["contract_fields"]:
