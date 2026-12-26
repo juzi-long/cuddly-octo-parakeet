@@ -38,7 +38,7 @@ try:
 except Exception:
     build_pptx = None
 
-SKILL_VERSION = "2.0.0"
+SKILL_VERSION = "2.1.0"
 SCHEMA = "paper-to-academic-presentation/v2"
 
 
@@ -595,6 +595,23 @@ def run(input_dir: Path, output_dir: Path, case_id_override: str | None = None) 
         except Exception as exc:
             exceptions.append({"stage": "preserve", "error": str(exc)})
 
+    # --- v2.1: make the audit trail (change_log / uncertainty) reflect this run ---
+    log_change("planned %d slides from %d sentences, %d sections, %d figures, %d numeric claims; constraints exact_slides=%s max_slides=%s"
+               % (len(deck.slides), len(model.sentences), len(model.sections),
+                  len(model.figures), len(model.numbers), constraints.get("exact_slides"),
+                  constraints.get("max_slides")))
+    for w in deck.warnings:
+        log_change("planner warning: %s" % w)
+    items = preserve_report.get("items", [])
+    if items:
+        present = sum(1 for it in items if it.get("present", True))
+        log_change("must_preserve tokens checked: %d/%d present (%s)"
+                   % (present, len(items), ", ".join(it.get("token", "?") for it in items)))
+        for it in items:
+            if not it.get("present", True):
+                uncertainty.append({"type": "must_preserve_missing",
+                                    "detail": "must_preserve token '%s' was not found in the finished deck text" % it.get("token")})
+
     media = _build_media(model)
     layouts = layout_mod.build_layouts(deck, media)
     workflow.append({"step": "layout", "ok": True, "layouts": len(layouts)})
@@ -652,6 +669,14 @@ def run(input_dir: Path, output_dir: Path, case_id_override: str | None = None) 
                 build_info = pptx_stdlib.build(layouts, str(deck_path), theme, layout_mod.SLIDE_W, layout_mod.SLIDE_H)
                 build_mode = "stdlib_fallback"
     log_change("built editable PPTX from planned layouts (mode=%s)" % build_mode)
+    if build_info.get("placeholder_fallbacks"):
+        uncertainty.append({"type": "placeholder_fallback",
+                            "detail": "%s layout element(s) had no matching template placeholder and were written as text boxes"
+                                      % build_info.get("placeholder_fallbacks")})
+    if abs(theme.slide_w_in - layout_mod.SLIDE_W) > 0.01 or abs(theme.slide_h_in - layout_mod.SLIDE_H) > 0.01:
+        uncertainty.append({"type": "slide_size",
+                            "detail": "deck size is %.2fx%.2f in (template), not the default 16:9 %.2fx%.2f; previews scaled to match"
+                                      % (theme.slide_w_in, theme.slide_h_in, layout_mod.SLIDE_W, layout_mod.SLIDE_H)})
     workflow.append({"step": "build_pptx", "ok": True, "out": str(deck_path),
                      "slides": build_info.get("slides"), "mode": build_mode,
                      "placeholder_fallbacks": build_info.get("placeholder_fallbacks")})
@@ -711,6 +736,14 @@ def run(input_dir: Path, output_dir: Path, case_id_override: str | None = None) 
     blank_checks = _check_nonblank(preview_pngs)
     quality_checks.append({"check": "nonblank_previews", "ok": all(b["ok"] for b in blank_checks),
                            "detail": blank_checks})
+    log_change("rendered %d slide preview(s) (%s); PDF export %s (%s page(s))"
+               % (len(preview_pngs), render_kind,
+                  "ok" if pdf_verify.get("ok") else "failed", pdf_verify.get("pages")))
+    nonblank_ok = sum(1 for b in blank_checks if b.get("ok"))
+    if blank_checks and nonblank_ok < len(blank_checks):
+        uncertainty.append({"type": "blank_preview",
+                            "detail": "%d of %d slide previews look blank; inspect rendered/preview/"
+                                      % (len(blank_checks) - nonblank_ok, len(blank_checks))})
     workflow.append({"step": "render", "ok": True, "kind": render_kind,
                      "pdf": pdf_info.get("pdf"), "pdf_pages": pdf_verify.get("pages"),
                      "previews": len(preview_pngs)})
@@ -720,6 +753,25 @@ def run(input_dir: Path, output_dir: Path, case_id_override: str | None = None) 
 
     speaker_notes = {i + 1: s.notes for i, s in enumerate(deck.slides)}
     evidence_map = build_evidence_map(deck, model)
+    # v2.1: cover/agenda carry a source locator too (title/authorship & section list),
+    # so the page-level evidence map has no un-sourced frame.
+    try:
+        first_sec = model.sections[0].title if model.sections else "Title"
+        first_sent = model.sentences[0].text if model.sentences else (model.title or "")
+        for row in evidence_map:
+            if not row.get("evidence"):
+                if row.get("role") == "cover":
+                    row["evidence"] = [{"section": "Title", "page": 1,
+                                        "quote": (model.title or first_sent)[:200],
+                                        "note": "title and authorship"}]
+                elif row.get("role") == "agenda":
+                    titles = [s.title for s in model.sections][:6]
+                    row["evidence"] = [{"section": "Section headings", "page": 1,
+                                        "quote": " / ".join(titles)[:200]}] if titles else row.get("evidence", [])
+        log_change("evidence map rows with locators: %d/%d"
+                   % (sum(1 for r in evidence_map if r.get("evidence")), len(evidence_map)))
+    except Exception as exc:
+        exceptions.append({"stage": "evidence_map", "error": str(exc)})
 
     template_expected = bool(template_path)
     compliance_checks = _build_compliance(

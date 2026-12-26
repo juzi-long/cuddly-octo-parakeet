@@ -76,7 +76,15 @@ fail honestly:
    when present, otherwise compose the PNG previews into a real PDF with Pillow
    (labelled as a layout-faithful, not font-true, render). Text estimated to
    overflow is flagged and forces `partial`.
-8. **Verify + assemble** `result.json` with `compliance_checks`
+8. **Audit trail**: every run records what it actually did — planned page
+   count vs sentence/figure/number counts, planner warnings, per-token
+   `must_preserve` verification, template/placeholder fallbacks, renderer and
+   PDF page checks, and evidence coverage — in `change_log` / `uncertainty`.
+   Content pages carry a section kicker (MOTIVATION / PRIOR WORK / METHOD /
+   RESULTS / …) and a visible `Source: section p.N` footer; cover and agenda
+   also carry a locator so the evidence map has no un-sourced frame; a paper
+   with a distinct Related work section gets a Prior work slide.
+9. **Verify + assemble** `result.json` with `compliance_checks`
    (slide_count, deck_editable, template_inherited, export_pdf, evidence_map,
    speaker_notes, text_overflow, nonblank_previews, source_preservation) plus
    honest status, sources (file SHA-256), page evidence map, per-slide notes.

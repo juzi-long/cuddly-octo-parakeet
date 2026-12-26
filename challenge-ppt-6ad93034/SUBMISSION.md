@@ -75,3 +75,23 @@ python scripts/run_presentation.py --input ./examples/input --output ./examples/
 python scripts/workorder_test.py && python scripts/smoke_test.py && python scripts/edge_test.py && python scripts/contract_test.py
 python scripts/validate_submission.py .
 ```
+
+## v2.1.0 变更（本轮，针对"完整性与严谨性"）
+
+1. **审计轨迹落实到本次运行**：`change_log` 记录规划（页数/句数/图表数/数值主张数与精确页数约束）、
+   每一条 planner 警告、must_preserve 逐项复核（`5/5 present`）、模板与占位符回退、渲染与 PDF 校验、
+   证据覆盖率；`uncertainty` 在有真实不确定性时给出条目（占位符回退数、幻灯片尺寸非 16:9、
+   must_preserve 缺失项、空白预览页、几何预览替代渲染），不再只有一条 fallback。
+2. **证据覆盖补齐**：封面/目录页也给出可定位来源（标题、作者与章节标题），`evidence_map` 不再有
+   空证据页（示例从 8/10 提升到 10/10），`compliance_checks.evidence_map` 照旧通过。
+3. **版式与溯源上页**：内容页带小标签（MOTIVATION / PRIOR WORK / METHOD / RESULTS / …）与可见
+   `Source: 章节 p.页码` 页脚；方法页可挂工作流图；论文有「相关工作/背景」章节时新增 Prior work 页。
+4. **版本号**：`skill_version` 升为 `2.1.0`，结果信封 schema 不变。
+
+## 复跑（v2.1.0）
+
+```bash
+python scripts/run_presentation.py --input ./examples/input --output ./examples/output
+python scripts/smoke_test.py && python scripts/workorder_test.py && python scripts/edge_test.py && python scripts/contract_test.py
+python scripts/validate_submission.py .
+```

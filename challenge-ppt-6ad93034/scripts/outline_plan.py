@@ -195,6 +195,21 @@ def plan_deck(model: PaperModel, constraints: dict[str, Any] | None = None) -> D
             notes=_notes_for("question", picks, model),
         ))
 
+    # 1b. Related work / background (only if the paper has a distinct section)
+    rw_sents = _sentences_in(model, ["related"])
+    if rw_sents:
+        picks = _pick_key_sentences(used.fresh(rw_sents) or rw_sents, 4)
+        used.add(picks)
+        _t, _b = _title_and_bullets(picks, "Background and prior work")
+        content.append(SlidePlan(
+            role="related",
+            title=_t,
+            bullets=_b,
+            evidence=[s.locator() for s in picks],
+            figure_refs=_figure_refs_in(model, picks),
+            notes=_notes_for("related", picks, model),
+        ))
+
     # 2. Method
     m_sents = _sentences_in(model, ["methods"])
     if m_sents:
@@ -355,7 +370,7 @@ def _trim_deck_to(slides, target, warnings):
     content = [s for s in slides if s.role not in ("cover", "agenda")]
     n_fixed = len(slides) - len(content)
     keep_content = max(0, target - n_fixed)
-    priority = {"question": 4, "method": 4, "results": 5, "conclusion": 3,
+    priority = {"question": 4, "related": 3, "method": 4, "results": 5, "conclusion": 3,
                 "discussion": 2, "limitations": 2}
     indexed = list(enumerate(content))
     indexed.sort(key=lambda x: (-priority.get(x[1].role, 1), x[0]))
@@ -563,7 +578,7 @@ def _chunk(items: list[Any], size: int) -> list[list[Any]]:
 def _trim_to_budget(content: list[SlidePlan], budget: int, warnings: list[str]) -> list[SlidePlan]:
     if budget <= 0:
         return []
-    priority = {"results": 5, "question": 4, "method": 4, "conclusion": 3,
+    priority = {"results": 5, "question": 4, "related": 3, "method": 4, "conclusion": 3,
                 "discussion": 2, "limitations": 2}
     # Keep highest priority; preserve original order.
     indexed = list(enumerate(content))
@@ -603,6 +618,8 @@ def _notes_for(role: str, picks: list[Sentence], model: PaperModel) -> dict[str,
     sources = []
     if role == "question":
         cues.append("Frame why this problem matters before showing any result.")
+    elif role == "related":
+        cues.append("Position this work against prior approaches without listing every paper.")
     elif role == "method":
         cues.append("Explain the design choices so the audience can judge the evidence.")
     elif role == "results":
