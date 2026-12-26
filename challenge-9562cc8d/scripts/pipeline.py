@@ -45,7 +45,7 @@ try:
 except Exception:
     HAS_SCIPY = False
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_DIR = SCRIPT_DIR.parent
 DICT_PATH = SKILL_DIR / "resources" / "data_dictionary.json"
@@ -331,6 +331,7 @@ def load_all(case_path, input_dir, skip_dirs=None):
         return case, [{"path": str(case_path), "error": err}], []
     cands = _candidate_data_paths(case, input_dir, skip_dirs)
     results, errors, tables = [], [], []
+    seen_paths, seen_digest = set(), set()
     for c in cands:
         p = Path(c)
         if not p.exists():
@@ -342,6 +343,18 @@ def load_all(case_path, input_dir, skip_dirs=None):
                 continue
         if not p.is_file():
             continue
+        rp = str(p.resolve())
+        if rp in seen_paths:
+            continue
+        try:
+            dig = hashlib.sha256(p.read_bytes()).hexdigest()
+        except Exception:
+            dig = None
+        if dig is not None and dig in seen_digest:
+            continue  # same bytes already loaded (e.g. a snapshot copy of an input)
+        seen_paths.add(rp)
+        if dig is not None:
+            seen_digest.add(dig)
         loaded, err = load_file(p)
         if err:
             errors.append({"path": str(p), "error": err})
@@ -1614,6 +1627,200 @@ def _write_qc_md(path, report):
 
 # ---------------------------------------------------------------- result
 
+def _fmt_num(x, digits=4):
+    try:
+        if x is None:
+            return None
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(v):
+        return None
+    return round(v, digits)
+
+
+def _build_uncertainty(audit, stats, qc, render_rep, specs):
+    """Derive honest precision/scope statements from the actual audit/stats/qc data.
+
+    Every entry is anchored to a value computed in this run (n, CI, p, warning
+    counts), never a generic platitude that was not observed in the data.
+    Returns a list of strings (empty only when no source could be analysed).
+    """
+    out = []
+    seen = set()
+
+    def add(s):
+        if s and s not in seen:
+            seen.add(s)
+            out.append(s)
+
+    audit_sources = (audit or {}).get("sources", [])
+    stat_sources = (stats or {}).get("sources", [])
+    qc = qc or {}
+    qwarn = qc.get("warnings", []) or []
+    qfail = qc.get("failed", []) or []
+
+    # --- 1. what an interval is (and is not) ---------------------------------
+    ci_cols = []
+    for s in stat_sources:
+        for c, d in (s.get("descriptive") or {}).items():
+            if d.get("ci95"):
+                ci_cols.append((s.get("name"), c, d))
+    if ci_cols:
+        methods = sorted({d.get("ci_method") or "unknown" for _n, _c, d in ci_cols})
+        add("区间估计（descriptive[].ci95 与 groups[].ci95）是总体均值/组均值的 95%% 置信区间，"
+            "只反映抽样误差（方法：%s）；不是个体取值范围——个体观测的散布看 sd/min/max。" % "、".join(methods))
+        # tiny n caveat
+        tiny = [(n, c) for n, c, d in ci_cols if d.get("n") is not None and d["n"] < 3]
+        if tiny:
+            add("以下列的有效样本量不足 3，区间/离散度不可靠：%s" % "，".join("%s.%s(n=%d)" % (n, c, next(d['n'] for nn, cc, d in ci_cols if nn == n and cc == c)) for n, c in tiny[:8]))
+
+    # --- 2. normality / skew / kurtosis -------------------------------------
+    nonnorm = []
+    for s in stat_sources:
+        for c, d in (s.get("descriptive") or {}).items():
+            p = d.get("shapiro_w_p")
+            if p is not None and p < 0.05:
+                nonnorm.append((s.get("name"), c, p, d.get("skewness"), d.get("kurtosis")))
+    if nonnorm:
+        shown = "，".join("%s.%s(Shapiro %s)" % (n, c, _fmt_p(p)) for n, c, p, _sk, _ku in nonnorm[:8])
+        add("以下列为非正态分布（Shapiro-Wilk p<0.05），均值/SD 仅作参考，集中趋势与离散程度宜看中位数/IQR：%s%s"
+            % (shown, " 等" if len(nonnorm) > 8 else ""))
+    else:
+        for s in stat_sources:
+            tested = [c for c, d in (s.get("descriptive") or {}).items() if d.get("shapiro_w_p") is not None]
+            if tested:
+                add("Shapiro-Wilk 检验在 %d 个数值列上均未拒绝正态（p≥0.05），但正态性检验在小样本下功效有限，"
+                    "不拒绝不等于正态。" % len(tested))
+                break
+
+    # --- 3. what the cleaning did (and the bias it could hide) --------------
+    n_dup_removed = 0
+    for s in audit_sources:
+        prof = s.get("profile", {})
+        for r in prof.get("cleaning_rules", []) or []:
+            if r.get("rule", "").startswith("remove exact duplicate"):
+                n_dup_removed += int(r.get("applied_count") or 0)
+    if n_dup_removed:
+        add("清洗去掉了 %d 行完全重复记录（工作副本；原始数据保留在 snapshot/ 且 SHA-256 已记录）。"
+            "去重假设重复行是录入重复而非真实重复观测——如每个重复都是独立测量，去重会改变 n 与区间宽度。" % n_dup_removed)
+    miss_cells = []
+    for s in audit_sources:
+        prof = s.get("profile", {})
+        for c, n in (prof.get("missing") or {}).items():
+            if n:
+                miss_cells.append((s.get("name"), c, n))
+    if miss_cells:
+        shown = "，".join("%s.%s=%d" % (n, c, k) for n, c, k in miss_cells[:8])
+        add("缺失值保持为 NaN、未做插补（%s）。默认按可用样本计算；若缺失并非完全随机(MCAR)，"
+            "估计可能存在系统性偏差。" % shown)
+    outliers = []
+    for s in audit_sources:
+        prof = s.get("profile", {})
+        for c, o in (prof.get("outliers") or {}).items():
+            if o.get("n"):
+                outliers.append((s.get("name"), c, o.get("n"), o.get("min_flag"), o.get("max_flag")))
+    if outliers:
+        shown = "，".join("%s.%s(n=%d, 范围[%g, %g])" % (n, c, k, lo, hi) for n, c, k, lo, hi in outliers[:8])
+        add("异常值仅标记未删除（规则 Q1−3×IQR .. Q3+3×IQR）：%s。删除或缩尾会改变均值/区间，"
+            "故主分析保留全部观测；需要敏感性分析时请并列报告。" % shown)
+    # small-n groups
+    small_groups = []
+    for s in stat_sources:
+        for gcol, gmap in (s.get("groups") or {}).items():
+            for key, rec in gmap.items():
+                if rec.get("n") is not None and 0 < rec["n"] < 3:
+                    small_groups.append("%s[%s]" % (gcol, key))
+    if small_groups:
+        add("以下分组有效 n<3，均值/SD 不稳定，不作分布判断：%s%s" % ("，".join(small_groups[:8]), " 等" if len(small_groups) > 8 else ""))
+    # non-significant pairwise tests
+    ns_tests = []
+    for s in stat_sources:
+        for gcol, tl in (s.get("pairwise_tests") or {}).items():
+            for t in tl or []:
+                for meth in ("welch_t", "mannwhitney_u"):
+                    r = t.get(meth)
+                    if r and r.get("p") is not None and r["p"] >= 0.05:
+                        ns_tests.append(("%s:%s" % (gcol, " vs ".join(t.get("pair", [])))))
+    if ns_tests:
+        add("以下两两比较在 α=0.05 水平未达显著（p≥0.05）：%s。未显著不等于无差异（样本小、区间宽时尤然）。"
+            % "；".join(sorted(set(ns_tests))[:6]))
+
+    # --- 4. association vs causation (only if a relationship was computed) --
+    if any((s.get("correlations") or {}).get("pearson") for s in stat_sources):
+        add("相关分析（Pearson/Spearman）只描述线性/单调关联强度与方向，不等于因果关系；结论受研究设计"
+            "（是否随机、有无混杂、是否重复测量）限制。")
+
+    # --- 5. quality-check warnings/failures are part of the uncertainty -----
+    if qwarn:
+        add("质检警告 %d 条（详见 quality_checks.warnings）：%s%s"
+            % (len(qwarn), "；".join(qwarn[:4]), " 等" if len(qwarn) > 4 else ""))
+    if qfail:
+        add("质检失败 %d 条（详见 quality_checks.failed），对应图件的结论不应引用：%s%s"
+            % (len(qfail), "；".join(qfail[:4]), " 等" if len(qfail) > 4 else ""))
+    # --- 6. render-time warnings (spec-level, e.g. ignored option) ----------
+    rwarn = []
+    for r in (render_rep or {}).get("rendered", []):
+        for w in r.get("warnings", []) or []:
+            rwarn.append("%s: %s" % (r.get("figure_id"), w))
+    if rwarn:
+        add("渲染阶段警告 %d 条：%s%s" % (len(rwarn), "；".join(rwarn[:4]), " 等" if len(rwarn) > 4 else ""))
+    return out
+
+
+def _build_change_log(audit, stats, qc, render_rep, specs, status, case_id):
+    """Record what this run actually did (inputs, cleaning, rendering, checks).
+
+    Derived from the artifacts of this run only — no invented history.
+    """
+    log = []
+    n = 0
+
+    def add(entry):
+        nonlocal n
+        n += 1
+        entry = dict(entry)
+        entry["id"] = "C%02d" % n
+        log.append(entry)
+
+    add({"tool": "scientific-figure-pipeline", "version": VERSION,
+         "action": "assemble result.json", "case_id": case_id, "status": status})
+
+    snap = (audit or {}).get("snapshot", []) or []
+    for m in snap:
+        add({"action": "snapshot raw source before any processing",
+             "source": m.get("name"), "sha256": m.get("sha256"), "bytes": m.get("bytes")})
+
+    for s in (audit or {}).get("sources", []):
+        for r in (s.get("profile", {}).get("cleaning_rules") or []):
+            add({"action": "apply cleaning rule to working copy (original untouched)",
+                 "rule": r.get("rule"), "applied_count": r.get("applied_count"),
+                 "source": s.get("name"), "reversible": r.get("reversible", True)})
+
+    for s in (stats or {}).get("sources", []):
+        nd = len(s.get("descriptive") or {})
+        ng = sum(len(v or {}) for v in (s.get("groups") or {}).values())
+        add({"action": "compute statistics", "source": s.get("name"),
+             "descriptive_columns": nd, "group_summaries": ng,
+             "scipy_available": HAS_SCIPY})
+
+    for sp in (specs or {}).get("figures", []):
+        add({"action": "render figure", "figure_id": sp.get("figure_id"),
+             "chart": sp.get("chart"), "data": sp.get("data"),
+             "x": (sp.get("x") or {}).get("column"), "y": (sp.get("y") or {}).get("column")})
+
+    failures = (qc or {}).get("failed", []) or []
+    add({"action": "quality checks", "passed": len((qc or {}).get("passed", []) or []),
+         "warnings": len((qc or {}).get("warnings", []) or []), "failed": len(failures)})
+
+    cmp_path = None
+    for r in (render_rep or {}).get("rendered", []):
+        if r.get("warnings"):
+            add({"action": "record render warnings", "figure_id": r.get("figure_id"),
+                 "warnings": r.get("warnings")})
+    return log
+
+
 def cmd_result(args):
     work = Path(args.work)
     outdir = Path(args.out)
@@ -1630,6 +1837,8 @@ def cmd_result(args):
                 case_id = str(case.get(k))
     if case_id is None:
         case_id = Path(args.case).stem
+    kind = "complete" if not qc.get("failed") and not audit.get("errors") and not render_rep.get("errors") else "partial"
+    status = args.status if args.status else kind
     anomalies = []
     for e in audit.get("errors", []):
         anomalies.append({"type": "load_error", "detail": e})
@@ -1637,7 +1846,7 @@ def cmd_result(args):
         anomalies.append({"type": "render_error", "detail": e})
     result = {
         "case_id": case_id,
-        "status": args.status,
+        "status": status,
         "task_summary": args.task_summary or "",
         "sources": [{"path": s["path"], "format": s["meta"], "rows": s["n_rows_raw"],
                      "columns": s["profile"]["n_cols"], "sha256": next(
@@ -1670,6 +1879,9 @@ def cmd_result(args):
             if isinstance(v, dict):
                 contract_fields = list(v.keys())
                 break
+    # derived, honest uncertainty + change log (no longer left as empty lists)
+    result["uncertainty"] = _build_uncertainty(audit, stats, qc, render_rep, specs)
+    result["change_log"] = _build_change_log(audit, stats, qc, render_rep, specs, status, case_id)
     known = set(result.keys())
     for f in contract_fields:
         if f in known:

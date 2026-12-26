@@ -27,4 +27,4 @@ python3 scripts/pipeline.py all --case /input/case.json --input-dir /input \
 - `SUBMISSION.md` — submission statement (好任务 / 好作品 / 好效果).
 
 Requirements: Python 3.10+, numpy, pandas, matplotlib (scipy optional). License: MIT.
-Version 1.1.0.
+Version 1.2.0.

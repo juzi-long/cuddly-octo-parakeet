@@ -293,9 +293,19 @@ output clearly marked as an illustrative example: `examples/minimal_example.md`.
 
 ## 14. Version
 
-- **1.1.0** (current): `all --compare` single-command path; `compare` subcommand (skill vs
-  naive baseline on identical data+specs, report with limitations); n < 3 groups draw no
-  error bars (matches §11); work/output directories are excluded from the data scan and
-  tool-generated JSON is never auto-ingested as data; robust to pandas 3 string dtypes and
-  object-valued cells; CJK labels verified end-to-end (SimHei).
+- **1.2.0** (current): `result.json` now populates `uncertainty` and `change_log` (they were
+  empty lists in 1.0/1.1). `uncertainty` is derived from this run's own numbers: interval
+  meaning (95% CI of the mean, not a prediction range), Shapiro-Wilk non-normal columns,
+  duplicate/missing/outlier handling and what it could bias, small-n groups (n<3), pairwise
+  tests with p>=0.05, association != causation, plus any QC/render warnings. `change_log`
+  records snapshot hashes, every cleaning rule applied with its count, the statistics and
+  renders actually computed, and QC pass/warn/fail counts. Both are deterministic and
+  re-derivable from `code/*.json` (audit.json, stats.json, qc_report.json,
+  render_report.json) — nothing is typed by hand.
+- 1.1.0: `all --compare` single-command path; `compare` subcommand (skill vs naive baseline on
+  identical data+specs, report with limitations); n < 3 groups draw no error bars (§11);
+  work/output directories are excluded from the data scan (a byte-identical data source is
+  never loaded twice, e.g. an input plus its snapshot copy); tool-generated JSON is never
+  auto-ingested as data; robust to pandas 3 string dtypes and object-valued cells; CJK labels
+  verified end-to-end (SimHei).
 - 1.0.0: first complete pipeline (audit, stats, suggest, spec, render, qc, result).
