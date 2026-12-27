@@ -2,6 +2,8 @@
 
 这是 Agentic Science Playground 题目 `ppt-710fbc72` 的可复跑 Skill。
 
+可从论文生成学术演示，也可将原始 PPT 内容适配到指定模板；输出保留可编辑文本、逐页证据和讲稿备注。
+
 - 入口说明：`SKILL.md`
 - 运行入口：`scripts/run.py`（兼容入口，实际实现为 `scripts/run_presentation.py`）
 - 说明材料：`SUBMISSION.md`、`USAGE.md`
