@@ -181,6 +181,7 @@ def plan_deck(model: PaperModel, constraints: dict[str, Any] | None = None) -> D
     constraints = constraints or {}
     audience = str(constraints.get("audience") or "academic peers")
     max_slides = int(constraints.get("max_slides") or constraints.get("slide_count") or 12)
+    exact_slide_count = int(constraints.get("exact_slide_count") or 0)
     duration = constraints.get("duration_min")
     lang = model.language
     time_frames = str(constraints.get("time") or constraints.get("duration") or "")
@@ -357,9 +358,38 @@ def plan_deck(model: PaperModel, constraints: dict[str, Any] | None = None) -> D
     _dedupe_across_slides(content)
 
     # Fit to max_slides (cover + agenda + content). Trim lowest-priority roles first.
-    budget_for_content = max_slides - 2  # cover + agenda
+    slide_budget = exact_slide_count or max_slides
+    budget_for_content = slide_budget - 2  # cover + agenda
     if budget_for_content < len(content):
         content = _trim_to_budget(content, budget_for_content, deck.warnings)
+    elif exact_slide_count and budget_for_content > len(content):
+        remaining = [sentence for sentence in used.fresh(model.sentences)
+                     if _canonical_section(sentence.section) not in ("references", "acknowledgments")]
+        while len(content) < budget_for_content and remaining:
+            section = remaining[0].section
+            chunk = [sentence for sentence in remaining if sentence.section == section][:4]
+            if not chunk:
+                break
+            remaining = [sentence for sentence in remaining if sentence not in chunk]
+            used.add(chunk)
+            canonical = _canonical_section(section)
+            role = canonical if canonical in ("related", "methods", "results", "discussion", "limitations", "conclusion") else "question"
+            fallback = {
+                "related": "Background and prior work", "methods": "Method details",
+                "results": "Additional result", "discussion": "Further interpretation",
+                "limitations": "Limitations and open questions", "conclusion": "Conclusion",
+                "question": "Additional context",
+            }[role]
+            title, bullets = _title_and_bullets(chunk, fallback)
+            content.append(SlidePlan(
+                role=role, title=title, bullets=bullets,
+                evidence=[sentence.locator() for sentence in chunk],
+                figure_refs=_figure_refs_in(model, chunk),
+                notes=_notes_for(role, chunk, model)))
+        if budget_for_content > len(content):
+            deck.warnings.append(
+                f"Exact slide count requested ({exact_slide_count}) but only "
+                f"{len(content) + 2} grounded slides could be built from available content.")
     elif budget_for_content > len(content):
         deck.warnings.append(
             f"Content topics ({len(content)}) below slide budget ({budget_for_content}); "
