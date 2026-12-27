@@ -1,6 +1,6 @@
 ---
 name: academic-ppt-template-adaptation
-description: "Build an editable, evidence-traceable academic presentation from a paper or study material and an organizer-supplied PowerPoint template. Use when a case supplies /input/case.json, task.md, source PDF/Markdown/text/table, audience and slide constraints, and optionally a .pptx/.potx template. Run scripts/run.py. Produces a real template-inheriting PPTX, page-level section/figure/page/quote evidence, native speaker notes, rendered PNG previews, and result.json with every declared output_contract field, honest status, sources, uncertainty and change records."
+description: "Build or adapt an editable, evidence-traceable academic presentation from a paper or study material, an optional source presentation, and an organizer-supplied PowerPoint template. Use when a case supplies /input/case.json, task.md, source PDF/Markdown/text/table, audience and slide constraints, and optionally one or more .pptx/.potx files. Run scripts/run.py. Produces a template-inheriting PPTX, page-level section/figure/page/quote evidence, native speaker notes, PNG previews, and result.json with every declared output_contract field, honest status, sources, uncertainty and change records."
 ---
 
 # Paper to Academic Presentation
@@ -8,8 +8,9 @@ description: "Build an editable, evidence-traceable academic presentation from a
 ## Fast path (do this first)
 
 The evaluator installs this Skill at `/skills/weekly-skill` and runs it on a case
-whose input is `/input` (containing `case.json`, `task.md`, the paper/source
-material, and sometimes a `.pptx` template). Run the bundled pipeline once:
+whose input is `/input` (containing `case.json`, `task.md`, paper/source
+material, and optionally a source presentation and target template). Run the
+bundled pipeline once:
 
 ```bash
 python /skills/weekly-skill/scripts/run.py --input /input --output /app/output
@@ -45,7 +46,10 @@ edits. The pipeline is deliberately split so each stage is inspectable and can
 fail honestly:
 
 1. **Discover inputs** (`discover_inputs`): read `case.json`, `task.md`,
-   `output_contract.json`, find the primary paper and any template/starting deck.
+   `output_contract.json`, identify research material, a source presentation to
+   adapt, and the target template. Explicit `case.json` paths take priority.
+   When roles are undeclared, filenames and PPTX slide/master/layout structure
+   are used to infer them and the inference is recorded.
 2. **Extract** (`paper_extract.py`): parse the paper into sections with page
    anchors, sentences with locators, figures/tables with captions and page
    numbers, and inline numeric claims. PDF is read with PyMuPDF, falling back to
@@ -58,7 +62,9 @@ fail honestly:
    limitations → conclusion — one claim per slide, trimmed to the slide budget,
    with bullets drawn from real sentences and de-duplicated across slides. When a
    paper reports several findings, results split across up to two slides so no page
-   is overloaded. Speaker notes are role-aware: each slide gets a specific cue, an
+   is overloaded. When a starting deck is supplied, its editable text, figures,
+   and presenter notes are extracted. Paper passages are linked to matching slide
+   claims as additional evidence. Speaker notes are role-aware: each slide gets a specific cue, an
    emphasis on its key figures/units, and an anticipated question grounded in the
    cited evidence (notes never just repeat the bullets).
 4. **Layout** (`layout.py`): a single geometry spec (inches + pixels) drives both
@@ -67,13 +73,16 @@ fail honestly:
    title with an accent rule, and a visible `Source:` footer naming the paper
    section and page — so provenance is on the slide, not only in a side file.
 5. **Build** (`build_pptx.py` / `pptx_stdlib.py`): write an editable PPTX. With a
-   template, fill the template's real title/body/picture placeholders and keep its
-   size and theme fonts; without one, use a clean 16:9 geometry build. If
+   template, use its dimensions, theme fonts and colors, fill real
+   title/body/picture placeholders, preserve master/layout inheritance, and
+   place images without distorting their aspect ratio; without one, use a clean
+   16:9 geometry build. If
    `python-pptx` is absent, a pure-standard-library OOXML writer produces the same
    editable deck.
 6. **Render** (`preview_render.py`): export a PDF when LibreOffice/soffice exists
-   and always produce guaranteed non-blank geometry PNG previews + a contact
-   sheet; flag any text estimated to overflow its box.
+   and always produce non-blank PNG previews + a contact sheet. Without an Office
+   renderer, previews are geometry-based and the result is marked `partial`.
+   Verify PDF page count when a PDF is available and flag estimated text overflow.
 7. **Assemble** `result.json` with honest status, sources (file SHA-256), page
    evidence map, per-slide speaker notes, quality checks, and a change log.
 
@@ -87,7 +96,10 @@ fail honestly:
 - Paper/source: `.pdf`, `.md`, `.markdown`, `.txt`, `.text`, `.csv`, `.tsv`,
   `.json` (raw/no-header text is fine; `.data`/`.dat` read as text).
 - Template/starting deck: a `.pptx`/`.potx` in the input dir is adopted for slide
-  size, theme fonts and placeholder layouts.
+  size, theme fonts/colors and placeholder layouts. When both are present,
+  `case.json` can name them with `template_path` and `starting_deck_path`. The
+  source deck supplies editable content to adapt, while the target deck supplies
+  the visual template.
 - `output_contract.json` (optional): a list, or a dict with `required`/`fields`/
   `properties`/`output_contract`. Every named field is populated from real
   results (semantic aliases: `deck`/`presentation`, `evidence`/`mapping`,
@@ -117,7 +129,10 @@ sees an honest state instead of a crash.
   bullets into its body placeholder, figures into a picture/content placeholder;
   anything without a matching placeholder becomes a textbox (counted in
   `deck.build_mode`/`placeholder_fallbacks`). Slide size and theme fonts are
-  preserved and the preview is scaled to the template's aspect ratio.
+  preserved and the preview is scaled to the template's aspect ratio. The output
+  also checks that generated slides retain the template's master/layout tree.
+- Images from the paper or source deck are fit inside their available frame while
+  preserving their native aspect ratio.
 - Titles are one line at the deck's title size; if a title would wrap it is
   shortened. Body text auto-fits; items that would overflow are recorded as a
   quality check and force `status: partial` rather than being silently clipped.
@@ -169,6 +184,7 @@ python scripts/run.py --input /input --output /app/output
 python scripts/smoke_test.py
 python scripts/edge_test.py
 python scripts/contract_test.py
+python scripts/adaptation_test.py
 python scripts/validate_submission.py .
 ```
 
