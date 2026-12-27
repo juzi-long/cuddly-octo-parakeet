@@ -81,3 +81,14 @@ python scripts/validate_submission.py .
 | 可编辑 PPTX | 否 | 是 |
 
 这是本机结构性自测，**不是平台评分，也不冒充官方白板**。
+
+## v2.3.0 本轮升级（原始演示稿适配）
+
+- 同时识别目标模板和待改的原始演示稿，可在 `case.json` 中显式指定路径；未指定时按文件名和 PPTX 母版/版式/内容特征推断角色。
+- 从原始演示稿提取可编辑文本、嵌入图片和讲稿备注，并将能匹配的论文原句与页码补入逐页证据。
+- 从目标模板读取主题配色，图片按原始宽高比放入版面；增加模板母版/版式继承检查。
+- 按任务说明或 `slide_count` 解析精确页数；若证据不足以满足页数，结果标为 `partial` 并记录原因。
+- 可用 LibreOffice/soffice 时核对真实 PDF 页数与渲染；不可用时明确输出几何预览及 `partial` 状态。
+- 新增 `scripts/adaptation_test.py`，端到端覆盖“论文 + 原始 PPTX + 目标模板”场景。
+
+最终版本已通过 `compileall`、`smoke_test.py`、`edge_test.py`、`contract_test.py`、`adaptation_test.py` 和 `validate_submission.py`。本机当前没有 LibreOffice/soffice，因此实际 Office 渲染仍需在具备该工具的环境验证。
