@@ -45,6 +45,13 @@ class Theme:
     body_font: str = "Calibri"
     accent: tuple = ACCENT
     accent2: tuple = ACCENT2
+    ink: tuple = INK
+    subink: tuple = SUBINK
+    light: tuple = LIGHT
+    bg: tuple = BG
+    cover_bg: tuple = COVER_BG
+    cover_ink: tuple = COVER_INK
+    cover_sub: tuple = COVER_SUB
     slide_w_in: float = SLIDE_W
     slide_h_in: float = SLIDE_H
     template_used: str | None = None
@@ -184,38 +191,99 @@ def _title_pt(title: str, width_in: float) -> float:
 # Slide builders
 # --------------------------------------------------------------------------- #
 
-def build_layouts(deck: DeckPlan, media: dict[str, Any] | None = None) -> list[SlideLayout]:
+def build_layouts(deck: DeckPlan, media: dict[str, Any] | None = None,
+                  theme: Any | None = None) -> list[SlideLayout]:
     media = media or {}
+    colors = _palette(theme)
     layouts: list[SlideLayout] = []
     n = len(deck.slides)
     for i, slide in enumerate(deck.slides):
         page_no = None if slide.role == "cover" else (i)  # cover unnumbered
         if slide.role == "cover":
-            layouts.append(_cover_layout(slide))
+            layouts.append(_cover_layout(slide, colors))
         elif slide.role == "agenda":
-            layouts.append(_agenda_layout(slide, i, n))
+            layouts.append(_agenda_layout(slide, i, n, colors))
         else:
-            layouts.append(_content_layout(slide, i, n, media))
+            layouts.append(_content_layout(slide, i, n, media, colors))
     return layouts
 
 
-def _cover_layout(slide: SlidePlan) -> SlideLayout:
+def _palette(theme: Any | None) -> dict[str, tuple]:
+    defaults = {
+        "ink": INK, "subink": SUBINK, "accent": ACCENT, "accent2": ACCENT2,
+        "light": LIGHT, "bg": BG, "cover_bg": COVER_BG,
+        "cover_ink": COVER_INK, "cover_sub": COVER_SUB,
+    }
+    if theme is None:
+        return defaults
+    for name in defaults:
+        value = getattr(theme, name, None)
+        if isinstance(value, (tuple, list)) and len(value) == 3:
+            defaults[name] = tuple(int(channel) for channel in value)
+    return defaults
+
+
+def apply_theme_colors(theme: Any, xml_text: str) -> list[str]:
+    """Read the template's DrawingML color scheme into the presentation theme."""
+    import xml.etree.ElementTree as ET
+
+    namespace = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+    try:
+        root = ET.fromstring(xml_text)
+        scheme = root.find(f".//{namespace}clrScheme")
+    except ET.ParseError as exc:
+        return [f"theme color scheme could not be parsed: {exc}"]
+    if scheme is None:
+        return ["theme color scheme is missing"]
+
+    def read_color(name: str) -> tuple[int, int, int] | None:
+        node = scheme.find(f"{namespace}{name}")
+        if node is None or not list(node):
+            return None
+        color = list(node)[0]
+        value = color.attrib.get("val")
+        if not value or not re.fullmatch(r"[0-9a-fA-F]{6}", value):
+            value = color.attrib.get("lastClr")
+        if not value or len(value) != 6:
+            return None
+        try:
+            return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
+        except ValueError:
+            return None
+
+    mapping = {
+        "accent": "accent1", "accent2": "accent2", "ink": "dk1",
+        "subink": "dk2", "light": "lt2", "bg": "lt1",
+        "cover_bg": "accent1", "cover_ink": "lt1", "cover_sub": "lt2",
+    }
+    warnings = []
+    for attr, scheme_name in mapping.items():
+        color = read_color(scheme_name)
+        if color is None:
+            warnings.append(f"theme color {scheme_name} unavailable; used the academic default")
+        else:
+            setattr(theme, attr, color)
+    return warnings
+
+
+def _cover_layout(slide: SlidePlan, colors: dict[str, tuple]) -> SlideLayout:
     boxes = [
         Box("kicker", MARGIN_X, 1.55, SLIDE_W - 2 * MARGIN_X, 0.4,
-            text="ACADEMIC PRESENTATION", font_pt=13, bold=True, color=ACCENT2),
+            text="ACADEMIC PRESENTATION", font_pt=13, bold=True, color=colors["accent2"]),
         Box("title", MARGIN_X, 2.0, SLIDE_W - 2 * MARGIN_X, 2.1,
-            text=slide.title, font_pt=40, bold=True, color=COVER_INK, anchor="top"),
+            text=slide.title, font_pt=40, bold=True, color=colors["cover_ink"], anchor="top"),
     ]
     if slide.subtitle:
         boxes.append(Box("subtitle", MARGIN_X, 4.35, SLIDE_W - 2 * MARGIN_X, 0.9,
-                         text=slide.subtitle, font_pt=18, color=COVER_SUB))
+                         text=slide.subtitle, font_pt=18, color=colors["cover_sub"]))
     # accent rule
-    boxes.append(Box("rule", MARGIN_X, 4.2, 2.2, 0.06, color=ACCENT2))
-    return SlideLayout(role="cover", bg=COVER_BG, boxes=boxes, notes=slide.notes)
+    boxes.append(Box("rule", MARGIN_X, 4.2, 2.2, 0.06, color=colors["accent2"]))
+    return SlideLayout(role="cover", bg=colors["cover_bg"], boxes=boxes, notes=slide.notes)
 
 
-def _agenda_layout(slide: SlidePlan, idx: int, n: int) -> SlideLayout:
-    boxes = _base_header(slide)
+def _agenda_layout(slide: SlidePlan, idx: int, n: int,
+                   colors: dict[str, tuple]) -> SlideLayout:
+    boxes = _base_header(slide, colors)
     # two-column agenda list
     items = slide.bullets
     col_w = (SLIDE_W - 2 * MARGIN_X - 0.4) / 2
@@ -227,12 +295,12 @@ def _agenda_layout(slide: SlidePlan, idx: int, n: int) -> SlideLayout:
         for k, it in enumerate(chunk):
             num = ci * half + k + 1
             boxes.append(Box("body", x, y, 0.5, 0.55,
-                             text=f"{num:02d}", font_pt=20, bold=True, color=ACCENT2))
+                             text=f"{num:02d}", font_pt=20, bold=True, color=colors["accent2"]))
             boxes.append(Box("body", x + 0.55, y, col_w - 0.55, 0.55,
-                             text=it, font_pt=19, color=INK, anchor="middle"))
+                             text=it, font_pt=19, color=colors["ink"], anchor="middle"))
             y += 0.72
-    _add_footer(boxes, idx, n)
-    return SlideLayout(role="agenda", bg=BG, boxes=boxes, notes=slide.notes, page_number=idx)
+    _add_footer(boxes, idx, n, colors)
+    return SlideLayout(role="agenda", bg=colors["bg"], boxes=boxes, notes=slide.notes, page_number=idx)
 
 
 _ROLE_KICKER = {
@@ -254,13 +322,14 @@ def _source_footer(slide: SlidePlan) -> str:
     return ("Source: " + "; ".join(locs)) if locs else ""
 
 
-def _content_layout(slide: SlidePlan, idx: int, n: int, media: dict[str, Any]) -> SlideLayout:
-    boxes = _base_header(slide)
+def _content_layout(slide: SlidePlan, idx: int, n: int, media: dict[str, Any],
+                    colors: dict[str, tuple]) -> SlideLayout:
+    boxes = _base_header(slide, colors)
     # Section kicker for orientation (small, above the title rule).
     kicker = _ROLE_KICKER.get(slide.role, "")
     if kicker:
         boxes.append(Box("kicker", MARGIN_X, MARGIN_TOP - 0.02, 6.0, 0.3,
-                         text=kicker, font_pt=11, bold=True, color=ACCENT2))
+                         text=kicker, font_pt=11, bold=True, color=colors["accent2"]))
     body_top = 1.95
     body_bottom = SLIDE_H - MARGIN_BOTTOM - FOOTER_H
     body_h = body_bottom - body_top
@@ -274,10 +343,11 @@ def _content_layout(slide: SlidePlan, idx: int, n: int, media: dict[str, Any]) -
         fig_x = MARGIN_X + text_w + 0.45
         fig_w = SLIDE_W - MARGIN_X - fig_x
         fig_h = body_h * 0.82
-        im = ImageBox(fig_x, body_top, fig_w, fig_h, img["path"], img.get("caption", ""))
+        fit_x, fit_y, fit_w, fit_h = _contain_image(img["path"], fig_x, body_top, fig_w, fig_h)
+        im = ImageBox(fit_x, fit_y, fit_w, fit_h, img["path"], img.get("caption", ""))
         # frame label
         boxes.append(Box("label", fig_x, body_top + fig_h + 0.02, fig_w, 0.3,
-                         text=img.get("label", "Figure"), font_pt=11, italic=True, color=SUBINK))
+                         text=img.get("label", "Figure"), font_pt=11, italic=True, color=colors["subink"]))
     else:
         text_w = SLIDE_W - 2 * MARGIN_X
 
@@ -290,45 +360,65 @@ def _content_layout(slide: SlidePlan, idx: int, n: int, media: dict[str, Any]) -
         nlines = _est_lines(b, pt, text_w - 0.35)
         h = max(line_h * nlines + pt * 0.5 / 72.0, 0.4)
         boxes.append(Box("bullet", MARGIN_X, y, text_w, h, text=b, font_pt=pt,
-                         color=INK, bullet=True, level=0))
+                         color=colors["ink"], bullet=True, level=0))
         y += h
     # Evidence/citation line if a figure is referenced.
     if slide.figure_refs:
         refs = ", ".join(dict.fromkeys(slide.figure_refs))
         boxes.append(Box("footnote", MARGIN_X, body_bottom - 0.05, text_w, 0.3,
-                         text=f"References: {refs}", font_pt=10, italic=True, color=SUBINK))
+                         text=f"References: {refs}", font_pt=10, italic=True, color=colors["subink"]))
 
     if has_img:
         layouts_img = [im]
     else:
         layouts_img = []
 
-    _add_footer(boxes, idx, n, source=_source_footer(slide))
-    return SlideLayout(role=slide.role, bg=BG, boxes=boxes, images=layouts_img,
+    _add_footer(boxes, idx, n, colors, source=_source_footer(slide))
+    return SlideLayout(role=slide.role, bg=colors["bg"], boxes=boxes, images=layouts_img,
                        notes=slide.notes, page_number=idx)
 
 
-def _base_header(slide: SlidePlan) -> list[Box]:
+def _base_header(slide: SlidePlan, colors: dict[str, tuple]) -> list[Box]:
     width = SLIDE_W - 2 * MARGIN_X
     tpt = _title_pt(slide.title, width)
     boxes = [
         Box("title", MARGIN_X, MARGIN_TOP, width, 0.95,
-            text=slide.title, font_pt=tpt, bold=True, color=ACCENT),
-        Box("rule", MARGIN_X, MARGIN_TOP + 0.95, 1.6, 0.05, color=ACCENT2),
+            text=slide.title, font_pt=tpt, bold=True, color=colors["accent"]),
+        Box("rule", MARGIN_X, MARGIN_TOP + 0.95, 1.6, 0.05, color=colors["accent2"]),
     ]
     if slide.subtitle:
         boxes.append(Box("subtitle", MARGIN_X, MARGIN_TOP + 1.0, width, 0.35,
-                         text=slide.subtitle, font_pt=13, color=SUBINK))
+                         text=slide.subtitle, font_pt=13, color=colors["subink"]))
     return boxes
 
 
-def _add_footer(boxes: list[Box], idx: int, n: int, source: str = "") -> None:
+def _add_footer(boxes: list[Box], idx: int, n: int, colors: dict[str, tuple],
+                source: str = "") -> None:
     y = SLIDE_H - MARGIN_BOTTOM
     if source:
         boxes.append(Box("footnote", MARGIN_X, y, SLIDE_W - 2 * MARGIN_X - 0.8, FOOTER_H,
-                         text=source, font_pt=9, italic=True, color=SUBINK, anchor="middle"))
+                         text=source, font_pt=9, italic=True, color=colors["subink"], anchor="middle"))
     boxes.append(Box("pagenum", SLIDE_W - MARGIN_X - 0.6, y, 0.6, FOOTER_H,
-                     text=str(idx), font_pt=10, color=SUBINK, align="right", anchor="middle"))
+                     text=str(idx), font_pt=10, color=colors["subink"], align="right", anchor="middle"))
+
+
+def _contain_image(path: str, x: float, y: float, width: float,
+                   height: float) -> tuple[float, float, float, float]:
+    """Fit a figure inside its frame without stretching or cropping it."""
+    try:
+        from PIL import Image
+        with Image.open(path) as image:
+            image_width, image_height = image.size
+        if image_width <= 0 or image_height <= 0:
+            return x, y, width, height
+        scale = min(width / image_width, height / image_height)
+        fitted_width = image_width * scale
+        fitted_height = image_height * scale
+        return (x + (width - fitted_width) / 2,
+                y + (height - fitted_height) / 2,
+                fitted_width, fitted_height)
+    except Exception:  # noqa: BLE001
+        return x, y, width, height
 
 
 def _pick_image(slide: SlidePlan, media: dict[str, Any]) -> dict[str, Any] | None:
@@ -349,6 +439,15 @@ def _pick_image(slide: SlidePlan, media: dict[str, Any]) -> dict[str, Any] | Non
         for lab, info in by_label.items():
             if lab.lower() == key.lower():
                 return info
+    # A page-level evidence locator is also a concrete reference. This keeps
+    # figures from an existing slide deck attached when its text has no explicit
+    # "Figure N" label.
+    by_page = media.get("by_page", {})
+    evidence_pages = [e.get("page") for e in slide.evidence if e.get("page") is not None]
+    for page in evidence_pages:
+        images = by_page.get(page) or by_page.get(str(page)) or []
+        if images:
+            return {"path": images[0], "label": f"Source page {page}", "caption": ""}
     return None
 
 
