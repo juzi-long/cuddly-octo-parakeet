@@ -11,7 +11,7 @@
     "python-pptx": "if missing, the stdlib OOXML writer pptx_stdlib.py is used instead"
   },
   "external_tools": {
-    "libreoffice_or_soffice": "optional; converts the PPTX to PDF for a true render. Without it, geometry PNG previews are produced."
+    "libreoffice_or_soffice": "optional; converts the PPTX to PDF for a true render and page-count check. Without it, geometry PNG previews are produced and result status is partial."
   },
   "standard_library_fallback": [
     "zipfile + xml (pptx_stdlib.py writes a valid editable PPTX without python-pptx)",
@@ -21,6 +21,18 @@
     "latin_default": "Calibri (substituted if unavailable)",
     "cjk_default": "Microsoft YaHei / SimHei / Noto Sans CJK SC (auto-selected for Chinese decks)"
   },
+  "presentation_inputs": {
+    "target_template": "optional .pptx/.potx supplying slide size, theme colors/fonts, masters and layouts",
+    "starting_deck": "optional .pptx/.potx supplying editable text, embedded images and presenter notes",
+    "role_fields": "case.json supports template_path and starting_deck_path; roles can also be inferred from filenames and deck structure"
+  },
+  "quality_checks": [
+    "output remains editable",
+    "template master/layout inheritance when a template is provided",
+    "requested slide count when supported by available evidence",
+    "PDF page count when an Office renderer is available",
+    "aspect ratio preservation for placed images"
+  ],
   "limits": {
     "max_text_files": 50,
     "max_each_text_file_kb": 500,
