@@ -25,7 +25,8 @@ from pptx.oxml.ns import qn
 
 from layout import (SlideLayout, Box, ImageBox, SLIDE_W, SLIDE_H, INK, SUBINK,
                     ACCENT, ACCENT2, LIGHT, RULE, BG, COVER_BG, COVER_INK, COVER_SUB,
-                    scale_layout, pick_layouts, classify_template_layout, Theme)
+                    scale_layout, pick_layouts, classify_template_layout,
+                    apply_theme_colors, Theme)
 
 
 # --------------------------------------------------------------------------- #
@@ -83,6 +84,7 @@ def load_theme(template_path: str | None, language: str = "en") -> Theme:
                     if "theme" in rel.reltype:
                         import re as _re
                         xml = rel.target_part.blob.decode("utf-8", "ignore")
+                        theme.warnings.extend(apply_theme_colors(theme, xml))
                         m = _re.search(r'<a:majorFont>.*?typeface="([^"]+)"', xml, _re.S)
                         if m:
                             theme.title_font = m.group(1) or theme.title_font
@@ -127,6 +129,23 @@ def _set_line_spacing(paragraph, spacing: float) -> None:
         pPr.append(lnSpc)
     pct = lnSpc.makeelement(qn("a:spcPct"), {"val": str(int(spacing * 100000))})
     lnSpc.append(pct)
+
+
+def _set_slide_background(slide, fallback_color: tuple) -> None:
+    """Keep an explicit template background, otherwise apply the extracted theme fill."""
+    for owner in (slide.slide_layout, slide.slide_layout.slide_master):
+        try:
+            fill = owner.background.fill
+            if fill.type is not None and "SOLID" in str(fill.type):
+                rgb = fill.fore_color.rgb
+                if rgb is not None:
+                    slide.background.fill.solid()
+                    slide.background.fill.fore_color.rgb = rgb
+                    return
+        except Exception:  # noqa: BLE001
+            continue
+    slide.background.fill.solid()
+    slide.background.fill.fore_color.rgb = _rgb(fallback_color)
 
 
 def _add_bullet_char(paragraph, color: tuple) -> None:
@@ -204,11 +223,33 @@ def _add_image(slide, im: ImageBox):
     if not im.path or not Path(im.path).exists():
         return None
     try:
-        pic = slide.shapes.add_picture(im.path, Inches(im.x), Inches(im.y),
-                                       Inches(im.w), Inches(im.h))
-        return pic
+        return _add_picture_contain(slide, im.path, im.x, im.y, im.w, im.h)
     except Exception:  # noqa: BLE001
         return None
+
+
+def _image_size(path: str) -> tuple[int, int] | None:
+    try:
+        from PIL import Image
+        with Image.open(path) as image:
+            return image.size
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _add_picture_contain(slide, path: str, x: float, y: float,
+                         width: float, height: float):
+    """Add a complete image inside a frame while preserving its aspect ratio."""
+    size = _image_size(path)
+    if not size or not size[0] or not size[1]:
+        return slide.shapes.add_picture(path, Inches(x), Inches(y), Inches(width), Inches(height))
+    scale = min(width / size[0], height / size[1])
+    fitted_width = size[0] * scale
+    fitted_height = size[1] * scale
+    left = x + (width - fitted_width) / 2
+    top = y + (height - fitted_height) / 2
+    return slide.shapes.add_picture(path, Inches(left), Inches(top),
+                                    Inches(fitted_width), Inches(fitted_height))
 
 
 def _set_notes(slide, notes: dict[str, list[str]]):
@@ -386,6 +427,7 @@ def build_pptx_template(layouts: list[SlideLayout], out_path: str, theme: "Theme
     target_h = prs.slide_height / 914400.0
     picks = pick_layouts(prs.slide_layouts)
     fallbacks = 0
+    image_placeholder_fallbacks = 0
 
     for i, lay in enumerate(layouts, 1):
         # Choose a template layout for this role.
@@ -398,6 +440,7 @@ def build_pptx_template(layouts: list[SlideLayout], out_path: str, theme: "Theme
         tpl_layout = prs.slide_layouts[li]
         sig = classify_template_layout(tpl_layout)
         slide = prs.slides.add_slide(tpl_layout)
+        _set_slide_background(slide, lay.bg)
 
         # Scale the authored boxes to this template's slide size.
         scaled = scale_layout(lay, target_w, target_h)
@@ -446,8 +489,20 @@ def build_pptx_template(layouts: list[SlideLayout], out_path: str, theme: "Theme
             im = lay.images[0]
             if photo_ph is not None and im.path and Path(im.path).exists():
                 try:
-                    photo_ph.insert_picture(im.path)
-                    img_placed = True
+                    size = _image_size(im.path)
+                    placeholder_ratio = photo_ph.width / max(photo_ph.height, 1)
+                    image_ratio = size[0] / size[1] if size else 0
+                    ratio_match = image_ratio and abs(image_ratio / placeholder_ratio - 1.0) <= 0.05
+                    if ratio_match:
+                        photo_ph.insert_picture(im.path)
+                        img_placed = True
+                    else:
+                        _add_picture_contain(
+                            slide, im.path,
+                            photo_ph.left / 914400.0, photo_ph.top / 914400.0,
+                            photo_ph.width / 914400.0, photo_ph.height / 914400.0)
+                        img_placed = True
+                        image_placeholder_fallbacks += 1
                 except Exception:  # noqa: BLE001
                     img_placed = False
             if not img_placed:
@@ -455,9 +510,9 @@ def build_pptx_template(layouts: list[SlideLayout], out_path: str, theme: "Theme
                 s_im = scaled.images[0] if scaled.images else None
                 if s_im and s_im.path and Path(s_im.path).exists():
                     try:
-                        slide.shapes.add_picture(s_im.path, Inches(s_im.x), Inches(s_im.y),
-                                                 Inches(s_im.w), Inches(s_im.h))
+                        _add_picture_contain(slide, s_im.path, s_im.x, s_im.y, s_im.w, s_im.h)
                         img_placed = True
+                        image_placeholder_fallbacks += 1
                     except Exception:  # noqa: BLE001
                         img_placed = False
 
@@ -482,7 +537,11 @@ def build_pptx_template(layouts: list[SlideLayout], out_path: str, theme: "Theme
     prs.save(out_path)
     return {"out": out_path, "slides": len(layouts), "warnings": warnings,
             "mode": "template", "placeholder_fallbacks": fallbacks,
-            "template_layouts": picks}
+            "image_placeholder_fallbacks": image_placeholder_fallbacks,
+            "template_layouts": picks,
+            "slide_layout_names": [slide.slide_layout.name for slide in prs.slides],
+            "master_count": len(prs.slide_masters),
+            "layout_count": sum(len(master.slide_layouts) for master in prs.slide_masters)}
 
 
 if __name__ == "__main__":
