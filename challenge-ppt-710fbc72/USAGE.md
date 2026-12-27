@@ -11,8 +11,9 @@ source section/figure/page/quote.
 - Python 3.10+.
 - Core (recommended): `python-pptx`, `pymupdf` (import `fitz`), `pypdf`,
   `Pillow`, `matplotlib`. Install: `pip install python-pptx pymupdf pypdf Pillow matplotlib`.
-- Optional: `soffice`/`libreoffice` on PATH for a true PDF render of the PPTX
-  (otherwise geometry PNG previews are used).
+- Optional: `soffice`/`libreoffice` on PATH for a true PDF render of the PPTX.
+  Without it, geometry PNG previews are generated and the run is marked
+  `partial` because the actual Office layout could not be verified.
 - No network is required at run time.
 - If `python-pptx` is missing, the pure-standard-library writer `pptx_stdlib.py`
   still produces a valid editable deck and speaker notes.
@@ -25,10 +26,17 @@ source section/figure/page/quote.
 /input
   case.json            # optional: case_id, max_slides, audience, duration_min, venue
   task.md              # task brief; slide/time/audience limits parsed from here too
-  paper.pdf|.md|.txt   # the source paper/material (one is primary: largest PDF, else largest text)
-  template.pptx|.potx  # optional: an editable template / starting deck
+  paper.pdf|.md|.txt       # the source paper/material
+  starting_deck.pptx       # optional: existing editable slides to adapt
+  target_template.pptx     # optional: organizer's design template
   output_contract.json # optional: required output fields
 ```
+
+When both presentations are provided, declare `template_path` and
+`starting_deck_path` in `case.json` for unambiguous roles. The pipeline can also
+infer roles from filenames and PPTX slide/master/layout structure. The source
+presentation's text, embedded figures, and presenter notes are available to the
+planner, and matched paper passages are added as slide-level evidence.
 
 ## 4. Run
 ```bash
@@ -61,8 +69,11 @@ quality_checks, workflow, change_log, runtime, contract`. Declared
 2. Open the `.pptx`; every slide's text is a real editable shape, notes are in the
    notes pane.
 3. Check `evidence_map.json`: each slide's claim points to a section/page/quote.
-4. Check `rendered/`: previews are non-blank; compare against the deck.
-5. If `status: partial`, read `limitations` and `quality_checks` (e.g. text
+4. Check `deck.template_audit` in `result.json` when a template was supplied.
+   It reports whether generated slides still use the template's masters/layouts.
+5. Check `rendered/`: previews are non-blank; compare against the deck. A
+   geometry preview has not passed an Office rendering check.
+6. If `status: partial`, read `limitations` and `quality_checks` (e.g. text
    overflow, unknown source type).
 
 ## 7. Self-tests
@@ -70,6 +81,7 @@ quality_checks, workflow, change_log, runtime, contract`. Declared
 python scripts/smoke_test.py        # full pipeline end-to-end assertions
 python scripts/edge_test.py         # empty / unstructured / Chinese / 4:3 template / corrupt
 python scripts/contract_test.py     # unknown output_contract fields handled
+python scripts/adaptation_test.py   # source deck + paper + target template end-to-end
 python scripts/validate_submission.py .   # Harbor text-resource limits + secret scan
 ```
 
@@ -80,6 +92,8 @@ python scripts/validate_submission.py .   # Harbor text-resource limits + secret
 - Vector figures are rendered from their page region; if a figure cannot be located
   or rendered it is omitted and noted — never replaced with a fabricated image.
 - If a claim cannot be grounded in the source, it is not placed on a slide.
+- Without LibreOffice/soffice, geometry previews are delivered but the run is
+  marked `partial` until the actual PPTX can be rendered and checked.
 - A material conflict or missing required input that would change the deck is
   surfaced in `limitations` and the result is marked `partial`.
 
