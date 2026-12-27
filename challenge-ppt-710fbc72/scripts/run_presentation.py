@@ -34,12 +34,13 @@ import paper_extract
 import outline_plan
 import layout as layout_mod
 import preview_render
+import presentation_extract
 try:
     import build_pptx
 except Exception:  # python-pptx not installed; stdlib writer + lightweight theme loader used
     build_pptx = None
 
-SKILL_VERSION = "2.2.0"
+SKILL_VERSION = "2.3.0"
 SCHEMA = "academic-ppt-template-adaptation/v2"
 
 PRESENTATION_TOOLS = [
@@ -66,7 +67,105 @@ def sha256_file(path: Path) -> str:
 SOURCE_EXTS = {".pdf", ".md", ".markdown", ".txt", ".text", ".csv", ".tsv", ".json"}
 DECK_EXTS = {".pptx", ".potx"}
 SKIP_NAMES = {"case.json", "task.md", "output_contract.json", "resources.yaml",
-              "readme.md", "readme.txt"}
+              "readme.md", "readme.txt", "github_url.txt"}
+
+TEMPLATE_FIELDS = ("template", "template_path", "pptx_template", "target_template",
+                   "target_template_path", "target_deck")
+STARTING_DECK_FIELDS = ("starting_deck", "starting_deck_path", "source_deck",
+                        "input_presentation", "existing_deck", "starting_presentation")
+
+
+def _declared_deck(case: dict[str, Any], input_dir: Path,
+                   fields: tuple[str, ...], decks: list[Path]) -> Path | None:
+    for field in fields:
+        value = case.get(field)
+        if isinstance(value, dict):
+            value = value.get("path") or value.get("file") or value.get("name")
+        if not isinstance(value, str) or not value.strip():
+            continue
+        candidate = (input_dir / value).resolve()
+        for deck in decks:
+            if deck.resolve() == candidate or deck.name.casefold() == Path(value).name.casefold():
+                return deck
+    return None
+
+
+def _deck_profile(path: Path) -> dict[str, int]:
+    profile = {"slides": 0, "layouts": 0, "masters": 0, "text_chars": 0, "images": 0}
+    try:
+        from pptx import Presentation
+        prs = Presentation(str(path))
+        profile["slides"] = len(prs.slides)
+        profile["masters"] = len(prs.slide_masters)
+        profile["layouts"] = sum(len(master.slide_layouts) for master in prs.slide_masters)
+        for slide in prs.slides:
+            for shape in slide.shapes:
+                if getattr(shape, "has_text_frame", False):
+                    profile["text_chars"] += len(shape.text_frame.text)
+                if shape.shape_type == 13:
+                    profile["images"] += 1
+    except Exception:  # noqa: BLE001
+        pass
+    return profile
+
+
+def _name_role_score(path: Path, role: str) -> int:
+    name = path.stem.casefold()
+    if role == "template":
+        words = ("template", "target", "master", "layout", "theme", "模板", "目标版")
+    else:
+        words = ("starting", "source", "original", "existing", "input", "draft", "old",
+                 "原稿", "源稿", "旧版", "初稿", "待迁移", "现有")
+    score = sum(10 for word in words if word in name)
+    if role == "template" and any(word in name for word in ("old", "source", "original", "原稿", "旧版")):
+        score -= 15
+    if role == "starting" and any(word in name for word in ("template", "target", "模板", "目标版")):
+        score -= 15
+    return score
+
+
+def _classify_decks(case: dict[str, Any], input_dir: Path,
+                    decks: list[Path]) -> tuple[Path | None, Path | None, list[str]]:
+    if not decks:
+        return None, None, []
+    warnings = []
+    template = _declared_deck(case, input_dir, TEMPLATE_FIELDS, decks)
+    starting = _declared_deck(case, input_dir, STARTING_DECK_FIELDS, decks)
+
+    if len(decks) == 1:
+        only = decks[0]
+        if starting is only or (_name_role_score(only, "starting") > 0
+                                and _name_role_score(only, "template") == 0):
+            return None, only, warnings
+        return only, None, warnings
+
+    remaining = [path for path in decks if path != template and path != starting]
+    if template is None:
+        named = [p for p in remaining if _name_role_score(p, "template") > 0]
+        if named:
+            template = max(named, key=lambda p: _name_role_score(p, "template"))
+        elif remaining:
+            profiles = {p: _deck_profile(p) for p in remaining}
+            template = max(remaining, key=lambda p: (
+                4 * profiles[p]["layouts"] + 3 * profiles[p]["masters"]
+                - profiles[p]["slides"] + _name_role_score(p, "template")))
+            warnings.append("template role inferred from layout/master structure and filename")
+
+    remaining = [path for path in decks if path != template and path != starting]
+    if starting is None:
+        named = [p for p in remaining if _name_role_score(p, "starting") > 0]
+        if named:
+            starting = max(named, key=lambda p: _name_role_score(p, "starting"))
+        elif remaining:
+            profiles = {p: _deck_profile(p) for p in remaining}
+            starting = max(remaining, key=lambda p: (
+                3 * profiles[p]["slides"] + profiles[p]["text_chars"] // 250
+                + 2 * profiles[p]["images"] + _name_role_score(p, "starting")))
+            warnings.append("starting deck role inferred from editable slide content and filename")
+    if template is starting:
+        starting = None
+        warnings.append("one presentation was declared as both template and starting deck")
+    return template, starting, warnings
 
 
 def discover_inputs(input_dir: Path) -> dict[str, Any]:
@@ -109,17 +208,35 @@ def discover_inputs(input_dir: Path) -> dict[str, Any]:
         else:
             others.append(p)
 
-    # Prefer a PDF as the primary paper source; else the largest text source.
+    # Honor an explicit primary source before falling back to PDF/size heuristics.
     primary = None
+    declared_source = None
+    for field in ("primary_source", "paper", "paper_path", "source_file", "source_path", "material"):
+        value = case.get(field)
+        if isinstance(value, dict):
+            value = value.get("path") or value.get("file") or value.get("name")
+        if isinstance(value, str) and value.strip():
+            candidate_name = Path(value).name.casefold()
+            declared_source = next((p for p in sources if p.name.casefold() == candidate_name), None)
+            if declared_source:
+                break
+    if declared_source is not None:
+        primary = declared_source
     pdfs = [p for p in sources if p.suffix.lower() == ".pdf"]
-    if pdfs:
+    if primary is None and pdfs:
         primary = max(pdfs, key=lambda x: x.stat().st_size)
-    elif sources:
+    elif primary is None and sources:
         primary = max(sources, key=lambda x: x.stat().st_size)
+
+    template, starting_deck, deck_warnings = _classify_decks(case, input_dir, decks)
+    if primary is None and starting_deck is not None:
+        primary = starting_deck
 
     return {
         "case": case, "task_text": task_text, "contract": contract,
-        "sources": sources, "decks": decks, "others": others, "primary": primary,
+        "sources": sources, "decks": decks, "template": template,
+        "starting_deck": starting_deck, "deck_warnings": deck_warnings,
+        "others": others, "primary": primary,
     }
 
 
@@ -130,6 +247,8 @@ def derive_constraints(case: dict, task_text: str) -> dict[str, Any]:
         if k in case and isinstance(case[k], (int, str)):
             try:
                 c["max_slides"] = int(case[k])
+                if k in ("slide_count", "num_slides"):
+                    c["exact_slide_count"] = int(case[k])
             except Exception:  # noqa: BLE001
                 pass
     for k in ("audience", "target_audience"):
@@ -143,6 +262,18 @@ def derive_constraints(case: dict, task_text: str) -> dict[str, Any]:
         if k in case:
             c["venue"] = case[k]
     # Parse explicit limits from the task text.
+    if "exact_slide_count" not in c:
+        exact_patterns = (
+            r"(?i)\bexactly\s+(\d{1,2})\s+(?:slides?|pages?)\b",
+            r"(?i)\b(\d{1,2})[- ]slide\s+(?:presentation|deck|talk)\b",
+            r"(?:恰好|共|固定|制作|做成|生成|整理成)\s*(\d{1,2})\s*(?:页|张)(?:的|学术|PPT|幻灯片)?",
+        )
+        for pattern in exact_patterns:
+            match = re.search(pattern, task_text)
+            if match:
+                c["exact_slide_count"] = int(match.group(1))
+                c["max_slides"] = c["exact_slide_count"]
+                break
     if "max_slides" not in c:
         m = re.search(r"(?:不超过|最多|至多|maximum of|at most|no more than|<=)\s*(\d{1,2})\s*(?:页|张|slides?|pages?)", task_text, re.IGNORECASE)
         if m:
@@ -167,19 +298,24 @@ def derive_constraints(case: dict, task_text: str) -> dict[str, Any]:
 
 def try_render_pdf(pptx_path: Path, out_dir: Path) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
-    candidates = ["soffice", "libreoffice"]
+    configured = os.environ.get("PPTX_RENDERER")
+    candidates = [configured] if configured else []
+    candidates.extend(["soffice", "libreoffice", "office-renderer"])
     for exe in candidates:
         found = shutil.which(exe)
         if not found:
             continue
         try:
-            proc = subprocess.run([found, "--headless", "--convert-to", "pdf",
-                                   "--outdir", str(out_dir), str(pptx_path)],
+            args = [found, "--headless", "--convert-to", "pdf",
+                    "--outdir", str(out_dir), str(pptx_path)]
+            proc = subprocess.run(args,
                                   capture_output=True, text=True, timeout=180)
             pdf = out_dir / (pptx_path.stem + ".pdf")
             if pdf.exists():
                 return {"ok": True, "pdf": str(pdf), "renderer": exe,
                         "log": (proc.stdout or proc.stderr)[-300:]}
+            if proc.returncode != 0:
+                continue
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "renderer": exe, "error": str(exc)}
     return {"ok": False, "error": "no libreoffice/soffice renderer available"}
@@ -214,6 +350,8 @@ def build_evidence_map(deck: outline_plan.DeckPlan, model: paper_extract.PaperMo
                 "section": ev.get("section"),
                 "page": ev.get("page"),
                 "quote": ev.get("quote"),
+                "source_file": ev.get("source_file", Path(model.source_path).name),
+                "source_sha256": ev.get("source_sha256", model.source_sha256),
             })
         row = {
             "page": i,
@@ -226,6 +364,88 @@ def build_evidence_map(deck: outline_plan.DeckPlan, model: paper_extract.PaperMo
         }
         rows.append(row)
     return rows
+
+
+_MATCH_STOPWORDS = {"the", "and", "for", "with", "that", "this", "from", "were",
+                    "was", "are", "using", "used", "into", "over", "under", "after",
+                    "before", "their", "they", "them", "has", "have", "had", "its",
+                    "can", "could", "would", "should", "than", "then", "also", "not",
+                    "but", "our", "we", "study", "paper", "研究", "结果", "方法", "以及"}
+
+
+def _evidence_tokens(text: str) -> set[str]:
+    tokens = set(re.findall(r"[a-z]{2,}|\d+(?:\.\d+)?%?", (text or "").casefold()))
+    tokens.difference_update(_MATCH_STOPWORDS)
+    cjk = "".join(re.findall(r"[\u4e00-\u9fff]", text or ""))
+    tokens.update(cjk[i:i + 2] for i in range(max(0, len(cjk) - 1)))
+    return tokens
+
+
+def add_secondary_paper_evidence(deck: outline_plan.DeckPlan,
+                                 paper: paper_extract.PaperModel) -> int:
+    """Attach only high-overlap paper passages to starting-deck slide claims."""
+    added = 0
+    paper_sentences = []
+    for sentence in paper.sentences:
+        tokens = _evidence_tokens(sentence.text)
+        if tokens:
+            paper_sentences.append((sentence, tokens))
+
+    for slide in deck.slides:
+        query_parts = [slide.title, *slide.bullets]
+        chosen = []
+        for part in query_parts:
+            query = _evidence_tokens(part)
+            if len(query) < 3:
+                continue
+            numbers = set(re.findall(r"\d+(?:\.\d+)?%?", part))
+            best = None
+            for sentence, candidate in paper_sentences:
+                overlap = query & candidate
+                if len(overlap) < 3:
+                    continue
+                if numbers and not numbers.intersection(candidate):
+                    continue
+                score = len(overlap) / (len(query) * len(candidate)) ** 0.5
+                if best is None or score > best[0]:
+                    best = (score, sentence)
+            if best and best[0] >= 0.22 and best[1] not in chosen:
+                chosen.append(best[1])
+            if len(chosen) >= 3:
+                break
+
+        existing = {(ev.get("source_file"), ev.get("page"), ev.get("quote"))
+                    for ev in slide.evidence}
+        for sentence in chosen:
+            key = (Path(paper.source_path).name, sentence.page, sentence.text)
+            if key in existing:
+                continue
+            slide.evidence.append({
+                **sentence.locator(),
+                "source_file": Path(paper.source_path).name,
+                "source_sha256": paper.source_sha256,
+            })
+            added += 1
+    return added
+
+
+def preserve_starting_deck_notes(deck: outline_plan.DeckPlan,
+                                 notes_by_page: dict[int, str]) -> int:
+    preserved = 0
+    for slide in deck.slides:
+        pages = []
+        for evidence in slide.evidence:
+            page = evidence.get("page")
+            if isinstance(page, int) and page not in pages:
+                pages.append(page)
+        for page in pages:
+            note = re.sub(r"\s+", " ", notes_by_page.get(page, "")).strip()
+            if not note or len(note) < 8 or note in slide.notes.get("cues", []):
+                continue
+            slide.notes.setdefault("sources", []).append(
+                f"Preserved presenter note from source slide {page}: {note[:600]}")
+            preserved += 1
+    return preserved
 
 
 def build_evidence_coverage(deck: outline_plan.DeckPlan,
@@ -339,7 +559,11 @@ def run(input_dir: Path, output_dir: Path, case_id_override: str | None = None) 
     workflow.append({"step": "discover_inputs", "ok": True,
                      "sources": [str(p) for p in disc["sources"]],
                      "decks": [str(p) for p in disc["decks"]],
+                     "template": str(disc["template"]) if disc["template"] else None,
+                     "starting_deck": str(disc["starting_deck"]) if disc["starting_deck"] else None,
                      "primary": str(disc["primary"]) if disc["primary"] else None})
+    for warning in disc["deck_warnings"]:
+        quality_checks.append({"check": "deck_role_inference", "detail": warning})
 
     if disc["primary"] is None:
         limitations.append("No readable paper/text/table source found under input; cannot build a grounded deck.")
@@ -347,10 +571,21 @@ def run(input_dir: Path, output_dir: Path, case_id_override: str | None = None) 
         _write_result(output_dir, result)
         return 1
 
-    # 2. Extract paper.
+    # 2. Extract research material and, when supplied, the editable starting deck.
     images_dir = work_dir / "extracted_images"
+    supporting_paper = None
+    starting_deck_notes: dict[int, str] = {}
     try:
-        model = paper_extract.extract(disc["primary"], images_dir=images_dir)
+        if disc["primary"].suffix.lower() in DECK_EXTS:
+            model, starting_deck_notes = presentation_extract.extract(
+                disc["primary"], images_dir=images_dir)
+        else:
+            model = paper_extract.extract(disc["primary"], images_dir=images_dir)
+            supporting_paper = model
+        if disc["starting_deck"] and Path(disc["starting_deck"]).resolve() != Path(disc["primary"]).resolve():
+            model, starting_deck_notes = presentation_extract.extract(
+                disc["starting_deck"], images_dir=work_dir / "starting_deck_images")
+            log_change(f"used editable starting deck {Path(disc['starting_deck']).name} as the slide-content source")
         workflow.append({"step": "extract", "ok": True, "kind": model.source_kind,
                          "pages": model.page_count, "sections": len(model.sections),
                          "figures": len(model.figures), "sentences": len(model.sentences)})
@@ -370,7 +605,13 @@ def run(input_dir: Path, output_dir: Path, case_id_override: str | None = None) 
     workflow.append({"step": "constraints", "ok": True, "constraints": constraints})
     try:
         deck = outline_plan.plan_deck(model, constraints)
-        workflow.append({"step": "plan", "ok": True, "slides": len(deck.slides)})
+        preserved_notes = preserve_starting_deck_notes(deck, starting_deck_notes)
+        linked_paper_evidence = (add_secondary_paper_evidence(deck, supporting_paper)
+                                 if supporting_paper is not None
+                                 and model.source_kind == "presentation" else 0)
+        workflow.append({"step": "plan", "ok": True, "slides": len(deck.slides),
+                         "preserved_starting_notes": preserved_notes,
+                         "linked_paper_evidence": linked_paper_evidence})
     except Exception as exc:  # noqa: BLE001
         exceptions.append({"stage": "plan", "error": str(exc), "trace": traceback.format_exc()[-800:]})
         limitations.append("Narrative planning failed; no deck produced.")
@@ -380,13 +621,9 @@ def run(input_dir: Path, output_dir: Path, case_id_override: str | None = None) 
     for w in deck.warnings:
         quality_checks.append({"check": "plan_warning", "detail": w})
 
-    # 4. Media: attach real figure images where page matches a referenced figure.
-    media = _build_media(model)
-    layouts = layout_mod.build_layouts(deck, media)
-    workflow.append({"step": "layout", "ok": True, "layouts": len(layouts)})
-
-    # 5. Build PPTX.
-    template_path = str(disc["decks"][0]) if disc["decks"] else None
+    # 4. Resolve the template before laying out slides so its theme palette,
+    # fonts and slide geometry are reflected in both the deck and previews.
+    template_path = str(disc["template"]) if disc["template"] else None
     if build_pptx is not None:
         theme = build_pptx.load_theme(template_path, language=model.language)
     else:
@@ -408,7 +645,14 @@ def run(input_dir: Path, output_dir: Path, case_id_override: str | None = None) 
         if n_existing:
             change_log.append({"at": utc_now(), "change": f"template had {n_existing} existing slide(s); reused its master/theme/layouts and regenerated content pages for the new paper (adaptation)"})
     for w in (theme.warnings or []):
-        uncertainty.append({"type": "font_template_warning", "detail": w})
+        uncertainty.append({"type": "template_theme_warning", "detail": w})
+
+    # 5. Layout and build PPTX.
+    media = _build_media(model)
+    layouts = layout_mod.build_layouts(deck, media, theme=theme)
+    workflow.append({"step": "layout", "ok": True, "layouts": len(layouts),
+                     "palette": {name: list(getattr(theme, name)) for name in
+                                 ("accent", "accent2", "ink", "subink")}})
 
     deck_path = output_dir / f"{_safe(case_id)}_presentation.pptx"
     build_mode = "geometry"
@@ -442,12 +686,22 @@ def run(input_dir: Path, output_dir: Path, case_id_override: str | None = None) 
     log_change(f"built editable PPTX from planned layouts (mode={build_mode})")
     workflow.append({"step": "build_pptx", "ok": True, "out": str(deck_path),
                      "slides": build_info.get("slides"), "mode": build_mode,
-                     "placeholder_fallbacks": build_info.get("placeholder_fallbacks")})
+                     "placeholder_fallbacks": build_info.get("placeholder_fallbacks"),
+                     "image_placeholder_fallbacks": build_info.get("image_placeholder_fallbacks")})
+    template_audit = (_verify_template_inheritance(Path(template_path), deck_path)
+                      if template_path else None)
+    if template_audit is not None:
+        quality_checks.append({"check": "template_inheritance", **template_audit})
+        if not template_audit.get("ok"):
+            limitations.append("One or more output slides did not retain a layout from the supplied template.")
 
     # 6. Render previews: prefer true PDF render; fall back to geometry preview.
     render_dir = output_dir / "rendered"
     render_dir.mkdir(parents=True, exist_ok=True)
     pdf_info = try_render_pdf(deck_path, render_dir)
+    quality_checks.append({"check": "office_pdf_render", "ok": bool(pdf_info.get("ok")),
+                           "renderer": pdf_info.get("renderer"),
+                           "error": pdf_info.get("error")})
     render_kind = "geometry_preview"
     preview_pngs: list[str] = []
     contact = None
@@ -457,6 +711,11 @@ def run(input_dir: Path, output_dir: Path, case_id_override: str | None = None) 
         if pdf_pngs:
             preview_pngs = pdf_pngs
             render_kind = "libreoffice_pdf"
+            page_count_matches = len(pdf_pngs) == len(deck.slides)
+            quality_checks.append({"check": "rendered_page_count", "ok": page_count_matches,
+                                   "pptx_slides": len(deck.slides), "pdf_pages": len(pdf_pngs)})
+            if not page_count_matches:
+                limitations.append("PDF page count differs from PPTX slide count; inspect export completeness.")
         # Always also make geometry previews (cheap, guaranteed non-blank).
     preview_layouts = layouts
     if theme.template_used and (abs(theme.slide_w_in - layout_mod.SLIDE_W) > 0.01
@@ -475,6 +734,8 @@ def run(input_dir: Path, output_dir: Path, case_id_override: str | None = None) 
     if not preview_pngs and geo.get("slides"):
         preview_pngs = geo["slides"]
         render_kind = "geometry_preview"
+    if not pdf_info.get("ok"):
+        limitations.append("A real Office PDF render was unavailable; only geometry layout previews were produced.")
     contact = geo.get("contact_sheet")
     overflow = geo.get("overflow", [])
     if overflow:
@@ -488,7 +749,8 @@ def run(input_dir: Path, output_dir: Path, case_id_override: str | None = None) 
     quality_checks.append({"check": "nonblank_previews", "ok": all(b["ok"] for b in blank_checks),
                            "detail": blank_checks})
     workflow.append({"step": "render", "ok": True, "kind": render_kind,
-                     "pdf": pdf_info.get("pdf"), "previews": len(preview_pngs)})
+                     "pdf": pdf_info.get("pdf"), "renderer": pdf_info.get("renderer"),
+                     "render_error": pdf_info.get("error"), "previews": len(preview_pngs)})
 
     # 7. Verify editability: reopen and count text shapes.
     editability = _verify_editable(deck_path)
@@ -506,7 +768,15 @@ def run(input_dir: Path, output_dir: Path, case_id_override: str | None = None) 
 
     # 9. Assemble result envelope.
     status = "success"
-    if overflow or model.source_kind == "unknown":
+    if overflow or model.source_kind == "unknown" or not pdf_info.get("ok"):
+        status = "partial"
+    exact_count_warning = any("Exact slide count requested" in warning for warning in deck.warnings)
+    if exact_count_warning:
+        status = "partial"
+        limitations.append("The exact requested slide count could not be reached without adding unsupported content.")
+    if pdf_info.get("ok") and len(preview_pngs) != len(deck.slides):
+        status = "partial"
+    if template_audit is not None and not template_audit.get("ok"):
         status = "partial"
     if template_path is None:
         status = "partial"
@@ -519,6 +789,7 @@ def run(input_dir: Path, output_dir: Path, case_id_override: str | None = None) 
         "editable": editability.get("ok", False),
         "build_mode": build_mode,
         "template_used": theme.template_used,
+        "template_audit": template_audit,
         "title_font": theme.title_font,
         "body_font": theme.body_font,
         "slide_size_in": [round(theme.slide_w_in, 3), round(theme.slide_h_in, 3)],
@@ -526,6 +797,8 @@ def run(input_dir: Path, output_dir: Path, case_id_override: str | None = None) 
     render_summary = {
         "kind": render_kind,
         "pdf": pdf_info.get("pdf"),
+        "renderer": pdf_info.get("renderer"),
+        "render_error": pdf_info.get("error"),
         "previews": [Path(p).name for p in preview_pngs],
         "contact_sheet": Path(contact).name if contact else None,
         "preview_dir": str(render_dir),
@@ -539,6 +812,10 @@ def run(input_dir: Path, output_dir: Path, case_id_override: str | None = None) 
         check_issues.append(f"{len(overflow)} estimated text overflow item(s)")
     if not editability.get("ok", False):
         check_issues.append("PPTX editability verification failed")
+    if not pdf_info.get("ok"):
+        check_issues.append("No real Office PDF render was produced")
+    if template_audit is not None and not template_audit.get("ok"):
+        check_issues.append("Template master/layout inheritance verification failed")
     if not preview_pngs:
         check_issues.append("No rendered PNG preview was produced")
     if blank_checks and not all(b.get("ok", False) for b in blank_checks):
@@ -569,8 +846,23 @@ def run(input_dir: Path, output_dir: Path, case_id_override: str | None = None) 
             "kind": model.source_kind,
             "pages": model.page_count,
         },
-        "all_sources": [{"name": p.name, "sha256": sha256_file(p)} for p in disc["sources"]],
+        "all_sources": [{"name": p.name, "sha256": sha256_file(p), "kind": "research_material"}
+                        for p in disc["sources"]]
+                       + [{"name": p.name, "sha256": sha256_file(p),
+                           "kind": ("template" if p == disc["template"] else
+                                    "starting_deck" if p == disc["starting_deck"] else "presentation")}
+                          for p in disc["decks"]],
         "template": Path(template_path).name if template_path else None,
+        "starting_deck": Path(disc["starting_deck"]).name if disc["starting_deck"] else None,
+        "supporting_sources": ([{"name": Path(supporting_paper.source_path).name,
+                                  "sha256": supporting_paper.source_sha256,
+                                  "kind": supporting_paper.source_kind}]
+                                if supporting_paper is not None
+                                and Path(supporting_paper.source_path).resolve() != Path(model.source_path).resolve()
+                                else []),
+        "deck_roles": {"template": Path(template_path).name if template_path else None,
+                       "starting_deck": Path(disc["starting_deck"]).name if disc["starting_deck"] else None},
+        "deck_role_warnings": disc["deck_warnings"],
         "task_present": bool(disc["task_text"]),
     }
 
@@ -701,6 +993,35 @@ def _verify_editable(deck_path: Path) -> dict[str, Any]:
             return {"ok": False, "error": str(exc)}
 
 
+def _verify_template_inheritance(template_path: Path, deck_path: Path) -> dict[str, Any]:
+    """Confirm output slides still point to layouts and masters from the template."""
+    try:
+        from pptx import Presentation
+        template = Presentation(str(template_path))
+        output = Presentation(str(deck_path))
+        template_layouts = {
+            layout.name for master in template.slide_masters for layout in master.slide_layouts
+        }
+        output_layouts = {
+            layout.name for master in output.slide_masters for layout in master.slide_layouts
+        }
+        slide_layouts = [slide.slide_layout.name for slide in output.slides]
+        invalid = [name for name in slide_layouts if name not in template_layouts]
+        retained = (len(output.slide_masters) >= len(template.slide_masters)
+                    and template_layouts.issubset(output_layouts))
+        return {
+            "ok": bool(output.slides) and retained and not invalid,
+            "template_masters": len(template.slide_masters),
+            "output_masters": len(output.slide_masters),
+            "template_layouts": sorted(template_layouts),
+            "output_layouts": sorted(output_layouts),
+            "slide_layouts": slide_layouts,
+            "invalid_slide_layouts": invalid,
+        }
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": str(exc)}
+
+
 def _fallback_theme(template_path, language):
     """Theme loader used when python-pptx is unavailable: reads slide size and
     theme fonts from a template by unzipping its XML with the stdlib."""
@@ -726,13 +1047,17 @@ def _fallback_theme(template_path, language):
                 if m:
                     th.slide_w_in = int(m.group(1)) / 914400.0
                     th.slide_h_in = int(m.group(2)) / 914400.0
-                # theme font
+                # Theme fonts and colors.
                 for n in names:
                     if n.startswith("ppt/theme/") and n.endswith(".xml"):
                         xml = z.read(n).decode("utf-8", "ignore")
+                        th.warnings.extend(layout_mod.apply_theme_colors(th, xml))
                         mm = _re.search(r'<a:majorFont>.*?typeface="([^"]+)"', xml, _re.S)
                         if mm and mm.group(1) and language != "zh":
                             th.title_font = mm.group(1)
+                        mm = _re.search(r'<a:minorFont>.*?typeface="([^"]+)"', xml, _re.S)
+                        if mm and mm.group(1) and language != "zh":
+                            th.body_font = mm.group(1)
                         break
                 th.template_used = template_path
         except Exception as exc:  # noqa: BLE001
